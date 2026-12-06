@@ -19,3 +19,6 @@ voice-reference/candidates/
 voice-reference/costs.jsonl
 voice-reference/*.mp3
 voice-reference/previous/
+voice-reference/reference.txt
+voice-reference/reference.source
+voice-reference/reference.consent

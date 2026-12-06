@@ -27,10 +27,10 @@ log = logging.getLogger("reelforge.mouth")
 
 VOWELS = {"en": "aeiouy", "fr": "aeiouyàâäéèêëîïôöùûüœ"}
 SHAPES = "ABCDEFGHX"
-MIN_FRAMES = 3
+MIN_FRAMES = 2                # a shape lasts at least 2 frames (vowels of fast words included)
 LEAD_FRAMES = 0               # mouth.json follows the sound exactly; the studio adds no lead either (MOUTH_LEAD_FRAMES = 0)
 SILENCE_DB = -40.0            # energy of a frame under which the voice is silent
-SILENCE_MIN_FRAMES = 5        # 150 ms: from there, closed mouth (X) whatever the aligner says
+SILENCE_MIN_FRAMES = 4        # 120 ms: from there, closed mouth (X) whatever the aligner says
 SILENCE_RELATIVE = 0.08       # energy < 8 % of the speech reference: silence
 LOW_RELATIVE = 0.25           # energy < 25 %: closed shapes
 WORD_MARGIN_S = 0.05
@@ -52,21 +52,24 @@ FRENCH_PATTERNS: list[tuple[str, list[str]]] = [
 ENGLISH_PATTERNS: list[tuple[str, list[str]]] = [
     (r"tion|sion|cian", ["B", "C"]), (r"igh", ["D", "B"]), (r"eigh", ["C"]), (r"ough|augh", ["E"]),
     (r"oo", ["F"]), (r"ou|ow", ["D", "F"]), (r"oi|oy", ["E", "B"]), (r"ew|ue|ui", ["F"]),
-    (r"ee|ea|ie", ["B"]), (r"ai|ay|ei|ey", ["C"]), (r"au|aw", ["E"]), (r"oa|oe", ["E"]),
-    (r"ar", ["D"]), (r"or", ["E"]), (r"er|ir|ur|yr", ["E"]),
-    (r"ph", ["G"]), (r"qu", ["B", "F"]), (r"wh", ["F"]), (r"wr", ["E"]), (r"kn", ["B"]), (r"gh", []),
+    (r"(?<=[dltpvfrc])ie(?=s?$)", ["D", "B"]), (r"ee|ea|ie", ["B"]), (r"ai|ay|ei|ey", ["C"]), (r"au|aw", ["E"]), (r"oa|oe", ["E"]),
+    (r"ar", ["D"]), (r"or", ["E"]), (r"er|ir|ur|yr", ["E:0.6"]),
+    (r"1", ["D", "B"]),  # marker for the "ai" of i + consonant + silent e (twice, swipe, time), set in word_shapes
+    (r"ph", ["G"]), (r"qu", ["B", "F:0.5"]), (r"wh", ["F:0.5"]), (r"wr", ["E"]), (r"kn", ["B"]), (r"gh", []),
     (r"th|sh|ch|ng|ck", ["B"]),
     (r"a", ["C"]), (r"e", ["C"]), (r"i", ["B"]), (r"o", ["E"]), (r"u", ["C"]), (r"y", ["B"]),
-    (r"[mbp]", ["A"]), (r"[fv]", ["G"]), (r"l", ["H"]), (r"w", ["F"]), (r"r", ["E"]), (r"h", []),
+    (r"[mbp]", ["A"]), (r"[fv]", ["G"]), (r"l", ["H"]), (r"w", ["F:0.5"]),
+    (r"r(?=[eiy])", ["B"]), (r"r", ["E"]), (r"h", []),  # r before e/i/y is barely rounded ("three", "reels")
     (r"[cdgjknqstxz]", ["B"]),
 ]
 # Very frequent words whose spelling misleads the rules.
 ENGLISH_EXCEPTIONS: dict[str, list[str]] = {
     "the": ["B", "C"], "you": ["F"], "your": ["E"], "to": ["B", "F"], "do": ["B", "F"], "two": ["B", "F"], "who": ["F"],
-    "of": ["D", "G"], "one": ["F", "C", "B"], "once": ["F", "C", "B"], "was": ["F", "C", "B"], "said": ["B", "C", "B"],
-    "are": ["D"], "what": ["F", "C", "B"], "have": ["B", "C", "G"], "give": ["B", "B", "G"], "come": ["B", "C", "A"],
+    "of": ["D", "G"], "one": ["F", "C", "B"], "once": ["F", "C", "B"], "was": ["F:0.5", "C", "B"], "said": ["B", "C", "B"],
+    "are": ["D"], "what": ["F:0.5", "C", "B"], "have": ["B", "C", "G"], "give": ["B", "B", "G"], "come": ["B", "C", "A"],
     "some": ["B", "C", "A"], "people": ["A", "B", "A", "H"], "could": ["B", "F", "B"], "would": ["F", "F", "B"],
-    "should": ["B", "F", "B"], "my": ["A", "D", "B"], "by": ["A", "D", "B"], "why": ["F", "D", "B"], "i": ["D", "B"],
+    "should": ["B", "F", "B"], "my": ["A", "D", "B"], "by": ["A", "D", "B"], "why": ["F:0.5", "D", "B"], "i": ["D", "B"],
+    "guide": ["B", "D", "B"],  # "gui" is the open "ai" diphthong, not the rounded "ui" of "fruit"
 }
 
 
@@ -84,12 +87,15 @@ def _letters(word: str) -> str:
 
 
 def _merge(shapes: list[str]) -> list[tuple[str, float]]:
+    """Shapes may carry a weight factor, "F:0.5" = a short F (the glide of w, not a held oo)."""
     merged: list[tuple[str, float]] = []
-    for f in shapes:
+    for token in shapes:
+        f, _, factor = token.partition(":")
+        w = _WEIGHTS[f] * (float(factor) if factor else 1.0)
         if merged and merged[-1][0] == f:
-            merged[-1] = (f, merged[-1][1] + _WEIGHTS[f] * 0.5)
+            merged[-1] = (f, merged[-1][1] + w * 0.5)
         else:
-            merged.append((f, _WEIGHTS[f]))
+            merged.append((f, w))
     return merged
 
 
@@ -148,7 +154,10 @@ def word_shapes(word: str, language: str = "en") -> list[tuple[str, float]]:
     if language == "fr":
         s, tail = _french_ending(s)
     else:
+        magic = re.search(r"i(?=[^aeiouy]e$)", s)  # i + consonant + silent e reads "ai" (twice, swipe, time)
         s = _english_ending(s)
+        if magic and magic.start() < len(s):
+            s = s[: magic.start()] + "1" + s[magic.start() + 1 :]
         if s.endswith("y") and not any(c in "aeiou" for c in s[:-1]):
             return _merge(_scan(s[:-1], "en") + ["D", "B"])
     shapes = _scan(s, language) + tail
@@ -170,42 +179,84 @@ def word_segments(word: str, start: float, end: float, language: str = "en") -> 
     return out
 
 
-_CLASS = {"B": 0, "X": 2, "C": 1, "D": 1, "E": 1, "F": 1, "A": 2, "G": 2, "H": 2}
+_VOWEL_SHAPES = "CDEF"
+_CLOSURES = "AGH"             # visible consonants: brief by nature
+MAX_CLOSURE_FRAMES = 3        # a closed lip (A), teeth on lip (G) or tongue (H) never lasts longer, unless the audio is silent
+MAX_HOLD_FRAMES = 6           # no shape is held longer than this while the voice is loud
+LOUD_RELATIVE = 0.4           # energy / speech reference over which a syllable is "loud"
+WIDE_RELATIVE = 1.0           # energy / speech reference over which an open syllable becomes wide (D)
 
 
-def smooth(frames: list[str]) -> list[str]:
-    """Minimum duration MIN_FRAMES per shape. A run that is too short is removed in favour of its longest neighbour, starting
-    with neutral consonants (B) and brief silences, then vowels; visible shapes (A closed, G teeth, H tongue) first borrow a frame
-    from a neighbour of at least 4 frames before being sacrificed."""
+def _runs(frames: list[str]) -> list[list]:
     runs: list[list] = []
     for f in frames:
         if runs and runs[-1][0] == f:
             runs[-1][1] += 1
         else:
             runs.append([f, 1])
-    while len(runs) > 1:
+    return runs
+
+
+def _flatten(runs: list[list]) -> list[str]:
+    return [f for f, n in runs for _ in range(n)]
+
+
+def _merge_repeats(runs: list[list]) -> None:
+    j = 1
+    while j < len(runs):
+        if runs[j][0] == runs[j - 1][0]:
+            runs[j - 1][1] += runs[j][1]
+            del runs[j]
+        else:
+            j += 1
+
+
+def smooth(frames: list[str]) -> list[str]:
+    """Every run lasts at least MIN_FRAMES frames and closures (A, G, H) at most MAX_CLOSURE_FRAMES.
+
+    A run that is too short first steals frames from the longest neighbour that can spare them (consonants and B give frames
+    before vowels do), so that a vowel of a fast word survives; it is removed in favour of its longest neighbour only when no
+    neighbour can give. Closures longer than MAX_CLOSURE_FRAMES hand their surplus to the neighbouring vowel (or B)."""
+    runs = _runs(frames)
+    guard = 4 * len(runs) + 16
+    while len(runs) > 1 and guard > 0:
+        guard -= 1
         short = [k for k, (_, n) in enumerate(runs) if n < MIN_FRAMES]
         if not short:
             break
-        k = min(short, key=lambda j: (_CLASS[runs[j][0]], runs[j][1], j))
+        # vowels first (they carry the syllables), then the others; shortest first
+        k = min(short, key=lambda j: (0 if runs[j][0] in _VOWEL_SHAPES else 1, runs[j][1], j))
         neighbours = [v for v in (k - 1, k + 1) if 0 <= v < len(runs)]
-        if _CLASS[runs[k][0]] == 2:
-            donor = max((v for v in neighbours if runs[v][1] >= MIN_FRAMES + 1), key=lambda v: runs[v][1], default=None)
-            if donor is not None:
-                runs[donor][1] -= 1
-                runs[k][1] += 1
-                continue
-        target = max(neighbours, key=lambda v: runs[v][1])
+        donors = [v for v in neighbours if runs[v][1] > MIN_FRAMES and (runs[k][0] in _VOWEL_SHAPES or runs[v][0] not in _VOWEL_SHAPES or runs[v][1] > MIN_FRAMES + 1)]
+        if donors:
+            # prefer a consonant / B / X donor, then the longest one
+            d = max(donors, key=lambda v: (runs[v][0] not in _VOWEL_SHAPES, runs[v][1]))
+            runs[d][1] -= 1
+            runs[k][1] += 1
+            continue
+        target = max(neighbours, key=lambda v: (runs[v][0] in _VOWEL_SHAPES, runs[v][1]))
         runs[target][1] += runs[k][1]
         del runs[k]
-        j = 1
-        while j < len(runs):                       # merge repetitions that became neighbours
-            if runs[j][0] == runs[j - 1][0]:
-                runs[j - 1][1] += runs[j][1]
-                del runs[j]
+        _merge_repeats(runs)
+    _merge_repeats(runs)
+    # cap the closures
+    k = 0
+    while k < len(runs):
+        f, n = runs[k]
+        if f in _CLOSURES and n > MAX_CLOSURE_FRAMES:
+            extra = n - MAX_CLOSURE_FRAMES
+            runs[k][1] = MAX_CLOSURE_FRAMES
+            nxt = runs[k + 1] if k + 1 < len(runs) else None
+            prv = runs[k - 1] if k > 0 else None
+            if nxt is not None and nxt[0] not in _CLOSURES + "X":
+                nxt[1] += extra
+            elif prv is not None and prv[0] not in _CLOSURES + "X":
+                prv[1] += extra
             else:
-                j += 1
-    return [f for f, n in runs for _ in range(n)]
+                runs.insert(k + 1, ["B", extra])
+        k += 1
+    _merge_repeats(runs)
+    return _flatten(runs)
 
 
 def frame_energy_db(x: np.ndarray, sr: int, n: int, fps: int = config.FPS) -> np.ndarray:
@@ -241,6 +292,60 @@ def force_silences(frames: list[str], energy_db: np.ndarray) -> list[str]:
     return out
 
 
+def _break_up(count: int, base: str, open_len: int, gap_len: int) -> list[str]:
+    """`count` frames cut into pieces of open_len frames of `base` then gap_len frames of B, none shorter than 2 frames."""
+    pieces: list[list] = []
+    pos, is_open = 0, True
+    while pos < count:
+        n = min(open_len if is_open else gap_len, count - pos)
+        pieces.append([base if is_open else "B", n])
+        pos += n
+        is_open = not is_open
+    if len(pieces) > 1 and pieces[-1][1] < MIN_FRAMES:
+        pieces[-2][1] += pieces[-1][1]
+        pieces.pop()
+    return [f for f, n in pieces for _ in range(n)]
+
+
+def energy_pass(frames: list[str], rel: np.ndarray) -> list[str]:
+    """Let the energy of the voice drive the opening inside the words (rel = RMS / speech reference, per frame).
+
+    - loud neutral run (B, or X of a voiced frame) of 3 frames or more -> open vowel (C, D when very loud) at its centre;
+    - any run held longer than MAX_HOLD_FRAMES while loud -> broken up (open 3 frames, B 2 frames, ...);
+    - open C over a very loud peak -> D; D / C over a weak signal -> C / B."""
+    n = len(frames)
+    rel = np.concatenate([rel[:n], np.zeros(max(0, n - len(rel)))])
+    out: list[str] = []
+    for shape, count in _runs(frames):
+        a = len(out)
+        r = rel[a:a + count]
+        mean, peak = float(r.mean()), float(r.max())
+        seg = [shape] * count
+        if shape in "BCDEF" and mean >= LOUD_RELATIVE:
+            wide = mean >= WIDE_RELATIVE
+            if shape == "B":
+                base = "D" if wide else "C"
+                if count > MAX_HOLD_FRAMES:      # B, open x3, B, B, open x3, ...: a syllable every ~5 frames
+                    seg = _break_up(count, base, 2, 3)
+                elif count >= 3:
+                    seg = ["B"] + [base] * (count - 2) + ["B"]
+            else:
+                base = "D" if (shape == "C" and wide) else shape
+                if count > MAX_HOLD_FRAMES:      # open x3-4, B x2, ...
+                    seg = _break_up(count, base, 4, 2)
+                else:
+                    seg = [base] * count
+        elif shape in "CDE" and mean < 0.1:
+            seg = ["B"] * count
+        elif shape == "D" and mean < LOW_RELATIVE:
+            seg = ["C"] * count
+        for i in range(count):                       # weak frames inside a word: the mouth closes down a notch
+            if seg[i] in "CDE" and r[i] < 0.12 and 0 < i:
+                seg[i] = "B" if seg[i] != "D" else "C"
+        out += seg
+    return out
+
+
 def rms_envelope(x: np.ndarray, sr: int, fps: int = config.FPS) -> np.ndarray:
     """RMS energy per video frame (window of 1/fps centred on the frame), values >= 0."""
     n = int(np.ceil(x.size / sr * fps)) + 1
@@ -252,6 +357,29 @@ def rms_envelope(x: np.ndarray, sr: int, fps: int = config.FPS) -> np.ndarray:
         if b > a:
             seg = x[a:b]
             out[i] = float(np.sqrt(np.mean(seg * seg)))
+    return out
+
+
+ONSET_CLOSURE_FRAMES = 2      # a word that starts on m, b or p shows a closed lip (A) on its first frames
+
+
+def onset_closures(frames: list[str], words: list[dict], fps: int = config.FPS) -> list[str]:
+    """Make sure every word starting with m, b or p closes the lips on its first frames.
+
+    The smoothing can give the closure of a short word ("me", "more") to the vowel that follows: the mouth then opens on a
+    bilabial, which lip readers notice. A closure already present just before or at the onset is kept as is."""
+    out = list(frames)
+    for w in words:
+        letters = _letters(w["text"])
+        if not letters or letters[0] not in "mbp":
+            continue
+        f0 = int(round(w["start"] * fps))
+        if f0 >= len(out):
+            continue
+        if "A" in out[max(0, f0 - 1): f0 + ONSET_CLOSURE_FRAMES + 1]:
+            continue
+        for f in range(f0, min(len(out), f0 + ONSET_CLOSURE_FRAMES)):
+            out[f] = "A"
     return out
 
 
@@ -288,6 +416,9 @@ def calculate(words: list[dict], x: np.ndarray, sr: int, language: str = "en", f
         frames.append(shape)
     frames = smooth(frames)
     frames = force_silences(frames, frame_energy_db(x, sr, len(frames), fps))
+    frames = energy_pass(frames, rms / ref if ref > 0 else np.zeros(len(frames)))
+    frames = smooth(frames)
+    frames = onset_closures(frames, words, fps)
     keys: list[dict] = []
     f = 0
     while f < len(frames):

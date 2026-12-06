@@ -61,17 +61,28 @@
         "value": "3"
       },
       "scene": {
-        "type": "step-card",
+        "type": "step-grid",
         "props": {
-          "number": 1,
-          "title": "HOOK EN 1 SEC",
-          "subtitle": "Les premières secondes décident de tout.",
-          "label": "// étape 1",
-          "illustration": "clock"
+          "title": "3 ÉTAPES",
+          "cards": [
+            {
+              "title": "Ouvre sur le résultat",
+              "cue": "step1"
+            },
+            {
+              "title": "Bouge dès le premier mot",
+              "cue": "step2"
+            },
+            {
+              "title": "Tiens la promesse",
+              "cue": "step3"
+            }
+          ]
         },
         "cues": {
-          "enter": "Un",
-          "illustration": "Deux"
+          "step1": "Un",
+          "step2": "Deux",
+          "step3": "Trois"
         }
       },
       "pose": "point-scene",

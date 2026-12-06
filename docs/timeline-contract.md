@@ -23,7 +23,7 @@ The studio ships a working example in `studio/src/fixtures/demo-timeline.json`; 
 | `fps` | number | Frames per second, always `30`. |
 | `width` | number | Canvas width in pixels, always `1080`. |
 | `height` | number | Canvas height in pixels, always `1920`. |
-| `durationInFrames` | number | Voice duration plus 0.6 s of tail (`TAIL_S` in `reelforge/timeline.py`), in frames. The `Reel` composition takes its length, `fps`, `width` and `height` from the timeline (`calculateMetadata`). Target reels last 38 to 55 s. |
+| `durationInFrames` | number | End of the last word plus 0.5 s of tail (`TAIL_S` in `reelforge/timeline.py`), in frames (silence at the end of `voice.wav` beyond that is cut). The `Reel` composition takes its length, `fps`, `width` and `height` from the timeline (`calculateMetadata`). Target reels last 38 to 55 s. |
 | `theme` | `Theme` | Base theme of the reel. A scene may force the other one. |
 | `language` | `'en' \| 'fr'`, optional | Reel language, default `'en'`. Selects the caption line-breaking rules (see `Word`). |
 | `audio` | `string \| null` | Path relative to `studio/public`, for example `reels/2026-10-30-my-topic/voice.wav`. The render step copies the voice there. `null` renders silently. |
@@ -40,7 +40,7 @@ The studio ships a working example in `studio/src/fixtures/demo-timeline.json`; 
 - `paper`: cream background `#F5F3EF`, accent `#FF4A20`, black ink `#0A0A0A`.
 - `night`: black background `#0A0A0A`, yellow accent `#FEED66`. Used only for a reveal.
 
-The reel theme is `Timeline.theme`. A scene can force the other one with `SceneSpec.theme`; the studio animates the switch over 7 frames and returns to the base theme when the scene ends.
+The reel theme is `Timeline.theme`. A scene can force the other one with `SceneSpec.theme`; the studio switches with a hard cut on the scene's first frame and cuts back to the base theme when the scene ends.
 
 ### `Word`
 
@@ -66,8 +66,8 @@ A page is a block of text shown near the top. All its words are visible from the
 | Field | Type | Meaning |
 |---|---|---|
 | `start` | number | Seconds at which the label changes (typing effect). |
-| `label` | string | For example `01 — the hook`; displayed as `// 01 — the hook`, in mono type, top left. |
-| `counter` | `{ label: string; value: string }`, optional | Top-right corner, for example `STEPS 2`; the value is shown in the accent color. |
+| `label` | string | For example `01 — the hook`; displayed as `// 01 — the hook`, in mono type, top left (below the platform header zone, y 220). The first section is fully typed on frame 0; later labels start with a few characters already typed on the cut frame. |
+| `counter` | `{ label: string; value: string }`, optional | Top-right corner, for example `STEPS 2`; the value is shown in the accent color. It belongs to the section that declares it: the `timeline` step does not carry it into a later section. The counter is hidden while a `step-grid`, `checklist` or `timeline-steps` scene is on screen, because those scenes draw their own n/N progress (it would duplicate it). |
 
 ### `SceneSpec`
 
@@ -75,7 +75,7 @@ A page is a block of text shown near the top. All its words are visible from the
 |---|---|---|
 | `id` | string | Unique id within the reel. |
 | `type` | string | Key of the scene registry (`studio/src/scenes`). Must exist in the catalog (`python -m reelforge catalog`); an unknown type renders a red error card. |
-| `start`, `end` | number | Seconds. The scene stays mounted until the start of the next one; its 3-frame exit overlaps the next entrance. The last scene holds until the end of the reel. |
+| `start`, `end` | number | Seconds. The scene stays mounted until the start of the next one; its 3-frame exit runs inside its own duration, so two scenes are never on screen together. The last scene holds until the end of the reel. When a scene's `enter` cue falls more than 0.25 s after its beat start, the `timeline` step starts the scene 2 frames before that cue and the previous scene holds until then. The section label, the beat's first pose key and the theme change on that same moment (the scene start), never earlier. A scene that is a hard theme cut (`paper` to `night` or back) starts on the first word of its beat, minus 2 frames. A caption page boundary within 3 frames of a scene cut is moved onto the cut. A caption page ends at a sentence end followed by a new beat or a pause of 0.2 s or more, and is cut at a clause boundary (punctuation, or before and/where/until/because/a preposition) when it would stay up longer than about 2.8 s; a whole sentence or a clause with no clean cut may stay up to 3.3 s. In a payoff beat (`comment-cta` with a `word` cue, or `big-number` with its reveal cue) the mascot talks first (a `thinking` pose before a number reveal) and takes the beat's pose exactly on the CTA word, or 2 frames before the reveal word. |
 | `props` | object | Props specific to the scene type. Their keys are defined by each scene, not by this contract. |
 | `cues` | `Record<string, number>` | Cue name known by the scene mapped to the **absolute time of the word** that triggers it. Inside the scene, `ctx.cue(name)` returns the matching frame relative to the scene start. Elements appear 2 frames before their word. |
 | `theme` | `Theme`, optional | Forces the theme during the scene. |
@@ -127,7 +127,7 @@ Nine shapes, Rhubarb Lip Sync vocabulary:
 | Field | Type | Meaning |
 |---|---|---|
 | `visible` | boolean | Whether the mascot is drawn (bottom right). |
-| `poses` | `PoseKey[]` | `{ t, pose, expression }`, sorted by `t`, the first one at `t = 0`. A change fades over 3 frames with a short spring. |
+| `poses` | `PoseKey[]` | `{ t, pose, expression }`, sorted by `t`, the first one at `t = 0`. On a change the arm joints are interpolated (spring, about 7 frames, starting 3 frames before the key). Besides the script's pose per beat, the `timeline` step adds keys inside long beats (a new talk pose every 2.4 to 4 s on clause boundaries; a face-covering pose lasts at most 1.8 s). `wink` is a one-shot: the eye closes for 9 frames, then the face holds a smile. |
 | `mouth` | `MouthKey[]` | `{ t, shape }`, sorted by `t`; the shape is held until the next key. About 10 changes per second, smoothed (minimum 80 to 100 ms). `mouth.json` follows the sound with no lead and the studio adds none (`MOUTH_LEAD_FRAMES = 0` in `studio/src/avatar/anim.ts`); a lead, if one is ever wanted, is applied there only, never twice. |
 | `seed` | number | Seed of the micro-animations (blinks, breathing, gaze): same seed, same blinks. |
 

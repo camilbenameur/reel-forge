@@ -131,6 +131,36 @@ def script_language(script: dict[str, Any], default: str | None = None) -> str:
     return config.language(script.get("language") or default)
 
 
+# Scenes that show one item: a beat that enumerates several items ("One: ... Two: ... Three: ...") needs a list scene.
+SINGLE_ITEM_SCENES = {"step-card", "big-number", "quote-card", "stop-stamp", "price-tag", "question-mark", "view-counter"}
+_ORDINALS = {
+    "en": re.compile(r"(?:^|[.!?:;]\s+)(one|two|three|four|five|six|first|second|third|fourth|fifth)\s*[:,]", re.IGNORECASE),
+    "fr": re.compile(r"(?:^|[.!?:;]\s+)(un|une|deux|trois|quatre|cinq|six|premi[eè]re?|deuxi[eè]me|troisi[eè]me)\s*[:,\u00a0]",
+                     re.IGNORECASE),
+}
+
+
+def _prop_cues(value: Any) -> set[str]:
+    """Cue names declared inside a scene's props: every string under a key named "cue" or starting with "cue"."""
+    out: set[str] = set()
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if isinstance(v, str) and k.lower().startswith("cue"):
+                out.add(v)
+            else:
+                out |= _prop_cues(v)
+    elif isinstance(value, list):
+        for v in value:
+            out |= _prop_cues(v)
+    return out
+
+
+def _enumerated_items(text: str, language: str) -> int:
+    """Number of enumeration markers ("One:", "Two:", "First,") at the start of a sentence or clause of a beat."""
+    rx = _ORDINALS.get(language, _ORDINALS["en"])
+    return len({m.group(1).lower() for m in rx.finditer(text.replace("*", ""))})
+
+
 def validate(script: Any, catalog: dict[str, dict[str, Any]] | None = None, *, duration: bool = True,
              unknown_scenes_are_errors: bool = True, language: str | None = None) -> Report:
     r = Report(errors=schema_errors(script))
@@ -168,7 +198,8 @@ def validate(script: Any, catalog: dict[str, dict[str, Any]] | None = None, *, d
                 r.errors.append(f"beats/{i}: trigger word '{trigger}' of cue '{name}' is not in the beat text")
         if entry is not None:
             known_cues = entry.get("cues") or []
-            unknown = [c for c in cues if known_cues and c not in known_cues]
+            # per-item cue names declared in the props ({"text": ..., "cue": "step1"}) are legitimate too
+            unknown = [c for c in cues if known_cues and c not in known_cues and c not in _prop_cues(scene["props"])]
             if unknown:
                 r.warnings.append(f"beats/{i}: cue(s) {', '.join(unknown)} not listed for scene '{scene['type']}' "
                                   f"(listed: {', '.join(known_cues)})")
@@ -176,6 +207,11 @@ def validate(script: Any, catalog: dict[str, dict[str, Any]] | None = None, *, d
             extra = [k for k in scene["props"] if example and k not in example]
             if extra:
                 r.warnings.append(f"beats/{i}: prop(s) {', '.join(extra)} not in the example props of '{scene['type']}'")
+        n_items = _enumerated_items(b["text"], lang)
+        if n_items >= 2 and scene["type"] in SINGLE_ITEM_SCENES:
+            r.warnings.append(f"beats/{i}: the text enumerates {n_items} items but scene '{scene['type']}' shows a single one "
+                              f"(the picture freezes on item 1 while the voice goes on): prefer step-grid, checklist or "
+                              f"timeline-steps with one cue per item")
         if not base.typography_ok(b["text"], lang):
             r.warnings.append(f"beats/{i}: wrong space before punctuation for {LANGUAGE_NAMES[lang]} typography")
         if any(ch.isdigit() for ch in b["text"]):

@@ -60,17 +60,28 @@
         "value": "3"
       },
       "scene": {
-        "type": "step-card",
+        "type": "step-grid",
         "props": {
-          "number": 1,
-          "title": "HOOK IN 1 SEC",
-          "subtitle": "The first seconds decide everything.",
-          "label": "// step 1",
-          "illustration": "clock"
+          "title": "3 STEPS",
+          "cards": [
+            {
+              "title": "Open on the result",
+              "cue": "step1"
+            },
+            {
+              "title": "Move from word one",
+              "cue": "step2"
+            },
+            {
+              "title": "Keep the promise",
+              "cue": "step3"
+            }
+          ]
         },
         "cues": {
-          "enter": "One",
-          "illustration": "Two"
+          "step1": "One",
+          "step2": "Two",
+          "step3": "Three"
         }
       },
       "pose": "point-scene",

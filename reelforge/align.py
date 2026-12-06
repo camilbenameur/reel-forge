@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import logging
 import os
+
+import numpy as np
 from difflib import SequenceMatcher
 
 from . import audio, recognition
@@ -24,6 +26,91 @@ log = logging.getLogger("reelforge.align")
 
 WER_WARNING = 0.15
 BOUNDARY_THRESHOLD = 0.5       # minimum share of a block's words found to place the beat boundaries from the voice
+
+
+SNAP_HOP_S = 0.01              # step of the voiced-audio envelope
+SNAP_WINDOW_S = 0.02           # RMS window
+SNAP_GATE_BELOW_MEDIAN_DB = 25.0   # speech gate: this far under the median level of the voiced frames...
+SNAP_GATE_RANGE_DB = (-48.0, -35.0)    # ...clamped to this range (dBFS)
+SNAP_BRIDGE_S = 0.12           # a silence shorter than this does not split a voiced run (stops, fricatives)
+SNAP_MIN_RUN_S = 0.03          # a voiced run shorter than this is a click, not speech
+SNAP_MARGIN_S = 0.08           # how far outside its recognized interval a word may look for its voiced audio
+SNAP_MIN_WORD_S = 0.06
+SNAP_TAIL_S = 0.15             # a voiced tail this short after a word's end, ending the run, still belongs to the word
+
+
+def voiced_runs(x: np.ndarray, sr: int) -> list[tuple[float, float]]:
+    """Voiced intervals (start, end) in seconds: RMS frames above a gate relative to the speech level of this audio,
+    silences shorter than SNAP_BRIDGE_S bridged, runs shorter than SNAP_MIN_RUN_S dropped."""
+    hop, win = max(1, int(sr * SNAP_HOP_S)), max(1, int(sr * SNAP_WINDOW_S))
+    if x.size < win:
+        return []
+    cs = np.concatenate([[0.0], np.cumsum(x.astype(np.float64) ** 2)])
+    starts = np.arange(0, x.size - win + 1, hop)
+    db = 10 * np.log10(np.maximum((cs[starts + win] - cs[starts]) / win, 1e-18))
+    loud = db[db > -50.0]
+    if loud.size == 0:
+        return []
+    gate = float(np.clip(np.median(loud) - SNAP_GATE_BELOW_MEDIAN_DB, *SNAP_GATE_RANGE_DB))
+    voiced = db > gate
+    runs: list[list[int]] = []
+    i = 0
+    while i < voiced.size:
+        if voiced[i]:
+            j = i
+            while j < voiced.size and voiced[j]:
+                j += 1
+            runs.append([i, j])
+            i = j
+        else:
+            i += 1
+    bridge = int(round(SNAP_BRIDGE_S / SNAP_HOP_S))
+    merged: list[list[int]] = []
+    for r in runs:
+        if merged and r[0] - merged[-1][1] < bridge:
+            merged[-1][1] = r[1]
+        else:
+            merged.append(r)
+    half = SNAP_WINDOW_S / 2        # frame k covers [k*hop, k*hop + win]: its speech is centred half a window later
+    return [(a * SNAP_HOP_S + half - SNAP_HOP_S / 2, b * SNAP_HOP_S + half - SNAP_HOP_S / 2) for a, b in merged
+            if (b - a) * SNAP_HOP_S >= SNAP_MIN_RUN_S]
+
+
+def snap_words(words: list[dict], runs: list[tuple[float, float]]) -> int:
+    """Snap in place the start and end of each word (dicts with start/end, in order) to the voiced audio ``runs``.
+
+    Whisper stretches words next to a pause (a word that follows a silence "starts" inside it): the start moves to the first
+    voiced frame inside the word's window (its recognized interval widened by SNAP_MARGIN_S), the end to the last one. If the
+    window holds several voiced chunks (a silence of SNAP_BRIDGE_S or more inside), the word keeps the longest chunk that the
+    previous word has not already used. A word whose window holds no voiced audio is left alone. Order is kept, start < end,
+    a start never moves later than the start of the next word. Returns the number of words moved by more than 20 ms."""
+    moved = 0
+    previous_end = 0.0
+    for k, w in enumerate(words):
+        s, e = float(w["start"]), float(w["end"])
+        next_start = float(words[k + 1]["start"]) if k + 1 < len(words) else float("inf")
+        lo, hi = max(s - SNAP_MARGIN_S, previous_end), min(e + SNAP_MARGIN_S, max(next_start, e))
+        chunks = []
+        for a, b in runs:
+            a2, b2 = max(a, lo), min(b, hi)
+            if b2 - a2 >= SNAP_MIN_RUN_S / 2:
+                chunks.append((a2, b2, a, b))
+        if not chunks:
+            previous_end = max(previous_end, e)
+            continue
+        a2, b2, a, b = max(chunks, key=lambda c: c[1] - c[0])
+        new_s, new_e = a2, b2
+        # the voiced run began before the widened window (word recognized late): follow it back if nobody owns that part
+        if a < new_s and new_s <= s + 1e-9 + SNAP_MARGIN_S and a >= previous_end - 0.02:
+            new_s = max(a, previous_end)
+        if b > new_e and new_e >= e - SNAP_MARGIN_S and (b <= next_start + 0.02 or b <= e + SNAP_TAIL_S):
+            new_e = b
+        new_s = min(new_s, max(next_start - SNAP_MIN_WORD_S, previous_end)) if next_start != float("inf") else new_s
+        new_e = max(new_e, new_s + SNAP_MIN_WORD_S)
+        moved += abs(new_s - s) > 0.02 or abs(new_e - e) > 0.02
+        w["start"], w["end"] = round(new_s, 3), round(new_e, 3)
+        previous_end = new_e
+    return moved
 
 
 def beat_boundaries(texts: list[str], recognized: list[Word], duration: float,
@@ -119,6 +206,9 @@ def run(reel: Reel, force: bool = False) -> dict:
             words_out.append({"text": w.text, "start": round(s, 3), "end": round(e, 3), "emphasis": w.emphasis, "beat": i,
                               "source": source})
         script_tokens += base.tokens(base.spoken_text(beat["text"], language), language)
+    if not stub:
+        n_moved = snap_words(words_out, voiced_runs(x, sr))
+        log.info("%d words snapped to the voiced audio", n_moved)
     previous = 0.0                        # growth guaranteed globally
     for w in words_out:
         w["start"] = round(max(w["start"], previous), 3)
