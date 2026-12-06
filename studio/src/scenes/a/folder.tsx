@@ -61,7 +61,7 @@ const FileCard: React.FC<{ f: FileItem; s: ReturnType<typeof useScene>; x: numbe
       </div>
       <div>
         <div style={{ fontFamily: FONTS.mono, fontWeight: 800, fontSize: 38, color: s.p.cardInk }}>{f.name}</div>
-        {f.detail ? <div style={{ fontFamily: FONTS.sans, fontWeight: 600, fontSize: 30, color: s.p.muted, marginTop: 4 }}>{f.detail}</div> : null}
+        {f.detail ? <div style={{ fontFamily: FONTS.sans, fontWeight: 600, fontSize: 30, color: s.night ? s.p.muted : '#5E5B55', marginTop: 4 }}>{f.detail}</div> : null}
       </div>
     </div>
   );
@@ -70,7 +70,7 @@ const FileCard: React.FC<{ f: FileItem; s: ReturnType<typeof useScene>; x: numbe
 const Folder: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
   const s = useScene(ctx);
   const t0 = s.at(props.cue ?? 'enter', 0);
-  const tOpen = s.at(props.cueOpen ?? 'open', t0 + 24);
+  const tOpen = s.cl(s.at(props.cueOpen ?? 'open', t0 + 24), 40);
   const p = s.spr(t0);
   const open = s.spr(tOpen, 'snap');
   const o = Math.min(1.12, Math.max(0, open));
@@ -79,13 +79,21 @@ const Folder: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
   const fy = [60, 40, 140, 200];
   const rot = [-7, 5, -3, 6];
   const bob = float(s, 6, 3.6);
+  // secondary motion once everything is out: the folder breathes, the files float out of phase
+  const settled = s.prog(tOpen + 20, 30, (x) => x);
+  const breathe = Math.sin((s.frame / s.fps) * 2 * Math.PI / 3.2) * settled;
+  const sheetRise = Math.sin((s.frame / s.fps) * 2 * Math.PI / 2.6 + 1) * 7 * settled;
   return (
     <Frame>
       {/* files popping out (behind the front face) */}
-      <div style={{ position: 'absolute', left: 0, top: 0, width: 960, height: 760, transform: `translateY(${bob}px)` }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: 960, height: 760 }}>
         {shown.map((f, i) => {
-          const pf = s.spr(s.at(f.cue, tOpen + 8 + i * 9));
-          return <FileCard key={i} f={f} s={s} x={fx[i]} y={fy[i]} rot={rot[i]} p={pf} />;
+          const tf = s.cl(s.at(f.cue, tOpen + 8 + i * 9), 30);
+          const pf = s.spr(tf);
+          const calm = s.prog(tf + 18, 24, (x) => x);
+          const dy = float(s, 8, 3 + i * 0.45, i * 1.9) * calm;
+          const dr = Math.sin((s.frame / s.fps) * 2 * Math.PI / (3.6 + i * 0.5) + i) * 1.4 * calm;
+          return <FileCard key={i} f={f} s={s} x={fx[i]} y={fy[i] + dy} rot={rot[i] + dr} p={pf} />;
         })}
       </div>
       {/* folder */}
@@ -93,12 +101,12 @@ const Folder: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
         style={{
           position: 'absolute',
           left: 130,
-          top: 330,
+          top: 340,
           width: 700,
           height: 340,
           opacity: fade(p),
           transformOrigin: '50% 100%',
-          transform: `translateY(${(1 - p) * 90 + bob}px) scale(${(0.85 + 0.15 * p) * 1.12}) rotate(${-1}deg)`,
+          transform: `translateY(${(1 - p) * 90 + bob * 0.5}px) scale(${(0.85 + 0.15 * p) * (1.25 + 0.012 * breathe)}) rotate(${-1 + 0.5 * breathe}deg)`,
           filter: `drop-shadow(0 26px 24px ${s.p.shadow})`,
         }}
       >
@@ -107,7 +115,7 @@ const Folder: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
           <path d="M20 40 Q20 14 46 14 H230 Q252 14 268 34 L286 56 H654 Q680 56 680 82 V300 Q680 326 654 326 H46 Q20 326 20 300 Z" fill={BLUE_DARK} stroke="#0A0A0A" strokeWidth="6" strokeLinejoin="round" />
         </svg>
         {/* papers inside the folder */}
-        <div style={{ position: 'absolute', left: 50, right: 50, top: 60 - 40 * Math.min(1, o), height: 220, background: '#fff', border: '5px solid #0A0A0A', borderRadius: 14, transform: 'rotate(-1deg)' }} />
+        <div style={{ position: 'absolute', left: 50, right: 50, top: 60 - 40 * Math.min(1, o) - sheetRise * Math.min(1, o), height: 220, background: '#fff', border: '5px solid #0A0A0A', borderRadius: 14, transform: 'rotate(-1deg)' }} />
         {/* front face that tilts open */}
         <div style={{ position: 'absolute', left: 0, top: 80, width: 700, height: 260, transformOrigin: 'bottom center', transform: `perspective(900px) rotateX(${-34 * Math.min(1.1, o)}deg)` }}>
           <svg width="700" height="260" viewBox="0 0 700 260" style={{ position: 'absolute', inset: 0 }}>
@@ -117,10 +125,10 @@ const Folder: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
           <div style={{ position: 'absolute', left: 36, bottom: 26, padding: '6px 22px', borderRadius: 12, background: '#fff', border: '5px solid #0A0A0A', fontFamily: FONTS.mono, fontWeight: 800, fontSize: 38, color: '#0A0A0A' }}>
             {props.name}
           </div>
+          <div style={{ position: 'absolute', left: 250, right: 56, bottom: 30, textAlign: 'right', fontFamily: FONTS.serif, fontStyle: 'italic', fontSize: 44, lineHeight: 1.05, color: '#0A0A0A', opacity: fade(s.spr(s.cl(tOpen + 30, 24))), transform: `translateY(${float(s, 3, 2.4)}px)` }}>
+            everything is inside
+          </div>
         </div>
-      </div>
-      <div style={{ position: 'absolute', left: 40, top: 450, fontFamily: FONTS.serif, fontStyle: 'italic', fontSize: 50, color: '#fff', opacity: fade(s.spr(tOpen + 30)), transform: `rotate(-5deg) translateY(${float(s, 4, 2.4)}px)` }}>
-        everything is inside ↘
       </div>
     </Frame>
   );

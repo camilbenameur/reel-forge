@@ -73,6 +73,7 @@ export interface AvatarTrack {
   poses: PoseKey[];     // sorted by t; the first one at t = 0
   mouth: MouthKey[];    // sorted by t; shape held until the next key
   seed: number;         // seed of the micro-animations (blinks, breathing)
+  look?: string;        // mascot design (studio/src/avatar/looks), default DEFAULT_LOOK ("card")
 }
 
 export interface Timeline {

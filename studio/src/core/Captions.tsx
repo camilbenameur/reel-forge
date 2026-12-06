@@ -4,15 +4,19 @@
 // LAYOUT.captions.width, shrinking the font size if needed, and to never split a non-breaking
 // space (French typography).
 import React from 'react';
-import { interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { Easing, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { FONTS, LAYOUT, type Palette } from './theme';
 import type { CaptionPage, Language, Word } from './types';
 
 const SANS_WEIGHT = 600;
 const BASE_FONT = 70;             // 68 to 72 px like the reference (LAYOUT.captions.fontSize is the fallback)
 const LETTER_SPACING_EM = -0.012; // slightly negative letter spacing
-const EMPHASIS_SCALE = 1.1;
+const EMPHASIS_SCALE = 1.15;      // keywords (serif italic) read lighter than the sans text: larger + faux-bold
+const POP_PEAK = 0.09;            // keyword pop: extra scale at the peak, reserved as right margin so it never overlaps the next word
+const EMPHASIS_STROKE_EM = 0.014; // thin same-colour stroke (faux-bold) on keywords
 const MIN_FONT = 36;
+const PAGE_IN_FRAMES = 3;
+const KEYWORD_POP_FRAMES = 8;
 const NBSP = /[  ]/;
 
 // --- Text measurement -------------------------------------------------------------------------
@@ -44,7 +48,7 @@ const measureBase = (text: string, emphasis: boolean): number => {
 // Width at 1 px of font size (emphasis: enlarged).
 const wordWidth = (w: Word) =>
   (measureBase(w.text, w.emphasis) / 100 + (w.emphasis ? 0 : w.text.length * LETTER_SPACING_EM)) *
-  (w.emphasis ? EMPHASIS_SCALE : 1);
+  (w.emphasis ? EMPHASIS_SCALE * (1 + POP_PEAK) : 1);
 const spaceWidth = () => measureBase(' ', false) / 100;
 
 // --- Line breaking --------------------------------------------------------------------------
@@ -80,6 +84,57 @@ interface Layout {
   lines: number[][]; // local indices into `words`
 }
 
+// Rebalance the greedy result: same number of lines, units kept in order, minimising the sum of squared slack
+// (no orphan on the last line). Returns null when no feasible split exists.
+const rebalance = (
+  units: number[][],
+  unitW: (u: number[]) => number,
+  size: number,
+  n: number,
+  width: number,
+): number[][] | null => {
+  const sp = spaceWidth() * size;
+  const m = units.length;
+  const w = units.map((u) => unitW(u) * size);
+  const lineW = (a: number, b: number) => {
+    let t = 0;
+    for (let i = a; i < b; i++) t += w[i];
+    return t + sp * (b - a - 1);
+  };
+  const INF = 1e18;
+  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(INF));
+  const from: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(-1));
+  dp[0][0] = 0;
+  for (let k = 1; k <= n; k++) {
+    for (let j = k; j <= m; j++) {
+      for (let i = k - 1; i < j; i++) {
+        if (dp[k - 1][i] >= INF) continue;
+        const lw = lineW(i, j);
+        if (lw > width) continue;
+        const slack = width - lw;
+        // The last line is not penalised for being short as such, but a single short word is: weight it normally.
+        const cost = dp[k - 1][i] + slack * slack;
+        if (cost < dp[k][j]) {
+          dp[k][j] = cost;
+          from[k][j] = i;
+        }
+      }
+    }
+  }
+  if (dp[n][m] >= INF) return null;
+  const cuts: number[] = [];
+  let j = m;
+  for (let k = n; k >= 1; k--) {
+    const i = from[k][j];
+    cuts.unshift(i);
+    j = i;
+  }
+  cuts.push(m);
+  const out: number[][] = [];
+  for (let k = 0; k < n; k++) out.push(units.slice(cuts[k], cuts[k + 1]).flat());
+  return out;
+};
+
 const layoutWords = (words: Word[], language: Language): Layout => {
   const { width, maxLines } = LAYOUT.captions;
   const base = BASE_FONT;
@@ -111,13 +166,104 @@ const layoutWords = (words: Word[], language: Language): Layout => {
       cur = cur.concat(u);
     }
     if (cur.length) lines.push(cur);
-    best = { fontSize: size, lines };
+    best = { fontSize: size, lines: lines.length > 1 && ok ? rebalance(units, unitW, size, lines.length, width) ?? lines : lines };
     if (ok && lines.length <= maxLines) return best;
   }
   return best;
 };
 
 // --- Component -------------------------------------------------------------------------------
+
+// Frame at which a page becomes the current one (same rule as the page selection: start <= t).
+const switchFrame = (p: CaptionPage, fps: number) => Math.ceil(p.start * fps - 1e-6);
+
+interface PageViewProps {
+  page: CaptionPage;
+  isFirst: boolean;
+  words: Word[];
+  pal: Palette;
+  language: Language;
+  opacity: number;   // crossfade / hold fade
+  rise: number;      // 0 to 1 entrance progress (translateY)
+}
+
+const PageView: React.FC<PageViewProps> = ({ page, isFirst, words, pal, language, opacity, rise }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const pageWords = page.words.map((i) => words[i]).filter(Boolean);
+  if (!pageWords.length) return null;
+  const layout = layoutWords(pageWords, language);
+
+  const { lineHeight, x, y, width } = LAYOUT.captions;
+  const size = layout.fontSize;
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: x,
+        top: y,
+        width,
+        opacity,
+        transform: `translateY(${(1 - rise) * 16}px)`,
+        fontFamily: FONTS.sans,
+        fontWeight: SANS_WEIGHT,
+        fontSize: size,
+        lineHeight,
+        letterSpacing: `${LETTER_SPACING_EM}em`,
+      }}
+    >
+      {layout.lines.map((line, li) => (
+        <div key={li} style={{ display: 'flex', whiteSpace: 'pre', height: size * lineHeight }}>
+          {line.map((wi, k) => {
+            const w = pageWords[wi];
+            let wf = Math.round(w.start * fps);
+            // First page: the opening words are already in ink on frame 0 (cover frame / thumbnail).
+            if (isFirst && wf <= 8) wf = Math.min(wf, -2);
+            // "Upcoming" to "said" transition over 2 frames from the start of the word; the whole page is visible from its first frame.
+            const said = interpolate(frame, [wf, wf + 2], [0, 1], {
+              extrapolateLeft: 'clamp',
+              extrapolateRight: 'clamp',
+            });
+            const color = w.emphasis ? mix(pal.muted, pal.accent, said) : mix(pal.muted, pal.ink, said);
+            // keyword pop: 1 -> 1 + POP_PEAK -> 1 over KEYWORD_POP_FRAMES from the start of the word
+            const kf = frame - wf;
+            const pop = w.emphasis && kf >= 0 && kf < KEYWORD_POP_FRAMES ? 1 + POP_PEAK * Math.sin((kf / KEYWORD_POP_FRAMES) * Math.PI) : 1;
+            const kwSize = size * EMPHASIS_SCALE;
+            // Keywords grow to the right from their left edge: reserve the peak growth as extra right margin.
+            const extra = w.emphasis ? (measureBase(w.text, true) / 100) * kwSize * POP_PEAK : 0;
+            const gap = (k < line.length - 1 ? spaceWidth() * size : 0) + extra;
+            return (
+              <span
+                key={wi}
+                style={{
+                  display: 'inline-block',
+                  marginRight: gap,
+                  transform: `scale(${pop})`,
+                  transformOrigin: 'left bottom',
+                  color,
+                  ...(w.emphasis
+                    ? {
+                        fontFamily: FONTS.serif,
+                        fontStyle: 'italic',
+                        fontWeight: 400,
+                        letterSpacing: 0,
+                        fontSize: kwSize,
+                        lineHeight: `${size * lineHeight}px`,
+                        WebkitTextStroke: `${(kwSize * EMPHASIS_STROKE_EM).toFixed(2)}px currentColor`,
+                      }
+                    : {}),
+                }}
+              >
+                {w.text}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+};
 
 export const Captions: React.FC<{
   pages: CaptionPage[];
@@ -138,76 +284,35 @@ export const Captions: React.FC<{
   const page = pages[pageIdx];
   if (t > page.end + 0.25) return null;
 
-  const pageWords = page.words.map((i) => words[i]).filter(Boolean);
-  if (!pageWords.length) return null;
+  const holdEnd = (p: CaptionPage) => Math.round((p.end + 0.25) * fps);
+  const holdOut = (p: CaptionPage) =>
+    interpolate(frame, [holdEnd(p) - 2, holdEnd(p)], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
 
-  const layout = layoutWords(pageWords, language);
-  const pageEnd = Math.round((page.end + 0.25) * fps);
-  const pageOut = interpolate(frame, [pageEnd - 2, pageEnd], [1, 0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-
-  const { fontSize: _unused, lineHeight, x, y, width } = LAYOUT.captions;
-  const size = layout.fontSize;
-  void _unused;
+  // Page entrance: a 3-frame rise + fade that STARTS ON the switch frame, already at ~70% opacity (eased), so the
+  // caption band is never empty. The old page is NOT kept for a crossfade: two pages drawn in the same place read as
+  // ghosted, overprinted text, which is worse than a clean cut.
+  const sf = switchFrame(page, fps);
+  const first = pageIdx === 0 && sf <= 0; // on screen from frame 0: the first frame is the thumbnail and the hook
+  const k = frame - sf; // 0 on the switch frame
+  const pin = first
+    ? 1
+    : interpolate(k, [-1, PAGE_IN_FRAMES - 1], [0, 1], {
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+        easing: Easing.out(Easing.cubic),
+      });
 
   return (
-    <div
-      style={{
-        position: 'absolute',
-        left: x,
-        top: y,
-        width,
-        opacity: pageOut,
-        fontFamily: FONTS.sans,
-        fontWeight: SANS_WEIGHT,
-        fontSize: size,
-        lineHeight,
-        letterSpacing: `${LETTER_SPACING_EM}em`,
-      }}
-    >
-      {layout.lines.map((line, li) => (
-        <div key={li} style={{ display: 'flex', whiteSpace: 'pre', height: size * lineHeight }}>
-          {line.map((wi, k) => {
-            const w = pageWords[wi];
-            // "Upcoming" to "said" transition over 2 frames from the start of the word; the whole page is visible from its first frame.
-            const wf = Math.round(w.start * fps);
-            const said = interpolate(frame, [wf, wf + 2], [0, 1], {
-              extrapolateLeft: 'clamp',
-              extrapolateRight: 'clamp',
-            });
-            const color = w.emphasis ? mix(pal.muted, pal.accent, said) : mix(pal.muted, pal.ink, said);
-            const pop = w.emphasis ? 1 + 0.06 * Math.sin(said * Math.PI) : 1;
-            const gap = k < line.length - 1 ? spaceWidth() * size : 0;
-            return (
-              <span
-                key={wi}
-                style={{
-                  display: 'inline-block',
-                  marginRight: gap,
-                  transform: `scale(${pop})`,
-                  transformOrigin: 'left bottom',
-                  color,
-                  ...(w.emphasis
-                    ? {
-                        fontFamily: FONTS.serif,
-                        fontStyle: 'italic',
-                        fontWeight: 400,
-                        letterSpacing: 0,
-                        fontSize: size * EMPHASIS_SCALE,
-                        lineHeight: `${size * lineHeight}px`,
-                      }
-                    : {}),
-                }}
-              >
-                {w.text}
-              </span>
-            );
-          })}
-        </div>
-      ))}
-    </div>
+    <PageView
+      key={`p${pageIdx}`}
+      page={page}
+      isFirst={pageIdx === 0}
+      words={words}
+      pal={pal}
+      language={language}
+      opacity={holdOut(page) * pin}
+      rise={pin}
+    />
   );
 };
 

@@ -22,12 +22,19 @@ const StepGrid: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
   const t0 = s.at(props.cue ?? 'enter', 0);
   const lights = cards.map((c, i) => s.at(c.cue, t0 + 14 + i * 20));
   const nLit = lights.filter((t) => s.frame >= t - 2).length;
-  const rows = Math.ceil(cards.length / 2);
-  const gap = 22;
-  const gridTop = 140;
-  const cardH = Math.min(230, (545 - gap * (rows - 1)) / rows);
-  const cardW = 462;
+  // Up to 3 cards: one full-width column (a lone card in a 2-column grid looks like a missing one).
+  const cols = cards.length <= 3 ? 1 : 2;
+  const rows = Math.ceil(cards.length / cols);
+  const gap = 16;
+  const gridTop = 146; // 20 px under the title
+  // The grid (cards + shadow + 'here!' tag) must end by y = 1230 in the frame, above the mascot's hair (scene box y = 560): 455 px of cards.
+  const cardH = Math.min(cols === 1 ? 142 : 200, (455 - gap * (rows - 1)) / rows);
+  const cardW = cols === 1 ? 936 : 462;
   const pTitle = s.spr(t0);
+  // closing beat: once the last step is lit, all the checks pulse in a wave, then the grid slowly pushes in and drifts
+  const tEnd = Math.max(...lights, t0);
+  const push = s.prog(tEnd + 8, 120, (x) => x);
+  const gridT = `translateY(${float(s, 5, 4.2)}px) scale(${1 + 0.022 * push})`;
   return (
     <Frame>
       <div
@@ -50,15 +57,18 @@ const StepGrid: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
           </Mono>
         </div>
       </div>
+      <div style={{ position: 'absolute', inset: 0, transform: gridT, transformOrigin: '50% 20%' }}>
       {cards.map((c, i) => {
-        const col = i % 2;
-        const row = Math.floor(i / 2);
-        const pIn = s.spr(t0 + 4 + i * 3);
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const pIn = s.spr(t0 + i * 3); // the first card enters with the scene: no empty body
         const lit = s.spr(lights[i], 'pop');
         const isLast = nLit - 1 === i;
         const x = 12 + col * (cardW + 12);
         const y = gridTop + row * (cardH + gap);
         const on = Math.min(1, Math.max(0, lit));
+        const q = Math.min(1, Math.max(0, (s.frame - (tEnd + 8 + i * 3)) / 14));
+        const checkPulse = 1 + 0.35 * Math.sin(q * Math.PI);
         return (
           <div
             key={i}
@@ -68,8 +78,8 @@ const StepGrid: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
               top: y,
               width: cardW,
               height: cardH,
-              opacity: fade(pIn),
-              transform: `translateY(${(1 - pIn) * 40 + float(s, 3, 3.2, i * 1.1)}px) scale(${(0.94 + 0.06 * on) * (1 + 0.05 * Math.max(0, lit - 1))})`,
+              opacity: Math.max(0.55, fade(pIn)),
+              transform: `translateY(${(1 - pIn) * 28 + float(s, 3, 3.2, i * 1.1)}px) scale(${(0.94 + 0.06 * on) * (1 + 0.05 * Math.max(0, lit - 1))})`,
             }}
           >
             <div
@@ -83,11 +93,11 @@ const StepGrid: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
                 borderRadius: 26,
                 background: on > 0.5 ? s.p.card : s.night ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.45)',
                 borderColor: isLast ? s.p.accent : on > 0.5 ? s.edge : s.night ? 'rgba(244,242,238,0.12)' : 'rgba(10,10,10,0.18)',
-                boxShadow: on > 0.5 ? `0 18px 36px ${s.p.shadow}` : 'none',
+                boxShadow: on > 0.5 ? `0 12px 24px ${s.p.shadow}` : 'none',
               })}
             >
               <div style={{ opacity: 0.35 + 0.65 * on }}>
-                <Badge n={c.number ?? i + 1} size={100} s={s} color={isLast ? s.p.accent : undefined} />
+                <Badge n={c.number ?? i + 1} size={Math.min(100, cardH - 36)} s={s} color={isLast ? s.p.accent : undefined} />
               </div>
               <div
                 style={{
@@ -102,17 +112,18 @@ const StepGrid: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
                 {c.title}
               </div>
               {on > 0.5 ? (
-                <svg width="46" height="46" viewBox="0 0 40 40" fill="none" style={{ position: 'absolute', right: 16, top: 12, opacity: Math.min(1, on) }}>
+                <svg width="46" height="46" viewBox="0 0 40 40" fill="none" style={{ position: 'absolute', right: 16, top: 12, opacity: Math.min(1, on), transform: `scale(${checkPulse})` }}>
                   <path d="M7 21 L17 31 L34 10" stroke={isLast ? s.p.accent : s.p.success} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               ) : null}
               {isLast ? (
-                <div style={{ position: 'absolute', right: 14, bottom: 8, fontFamily: FONTS.serif, fontStyle: 'italic', fontSize: 34, color: s.p.accent, transform: 'rotate(-4deg)' }}>here!</div>
+                <div style={{ position: 'absolute', right: 14, bottom: 4, fontFamily: FONTS.serif, fontStyle: 'italic', fontSize: 40, fontWeight: 700, color: s.night ? s.p.accent : '#B3260F', transform: 'rotate(-4deg)' }}>here!</div>
               ) : null}
             </div>
           </div>
         );
       })}
+      </div>
     </Frame>
   );
 };

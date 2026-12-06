@@ -30,7 +30,7 @@ export const useKit = (ctx: SceneContext): Kit => {
     night,
     onAccent: night ? '#0A0A0A' : '#FFFFFF',
     border: night ? 'rgba(244,242,238,0.38)' : p.line,
-    cue: (name, fb) => ctx.cue(name, fb),
+    cue: (name, fb) => Math.max(0, Math.min(ctx.cue(name, fb), ctx.durationInFrames - 12)),
     sp: (at, kind = 'snap') => springAt(frame, fps, at, kind),
     ent: (at, kind = 'snap', dist = 40) => enter(frame, fps, at, kind, dist),
     dr: (amp = 4, period = 3, phase = 0) => drift(frame, fps, amp, period, phase),

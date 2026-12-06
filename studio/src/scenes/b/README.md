@@ -57,8 +57,9 @@ Cues: `window` + each line's `cue` (start of typing).
 
 ## toggle
 Settings card whose switches flip; one row is emphasized, plus a stamp.
-Props: `title`, `rows: { label, hint?, cue?, focus?, active? }[]`, `stamp?` ("ENABLED").
-Cues: `card`, `stamp` + each row's `cue` (moment of the flip).
+Props: `title`, `rows: { label, hint?, cue?, focus?, active?, icon? }[]`, `stamp?` ("ENABLED").
+`icon`: `bell | bolt | save | scissors | clock | eye | mic` (default cycles bell, bolt, save). A row with a `cue` flips OFF to ON on that word; a row without a cue never moves (OFF unless `active: true`). One ON colour (accent); after the last cue the card breathes and a visible beat (row flash + ring around its switch, every 1 s) runs on the row with the latest cue (`beatRow?: number` overrides the row index).
+Cues: `card`, `stamp`, optional `beat` (first pulse of the late beat, e.g. on the word "still"; without it the beat starts ~0.8 s after the last cue) + each row's `cue` (moment of the flip).
 
 ## loading-bar
 Progress bar, large percentage, checked steps, final stamp.

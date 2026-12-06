@@ -54,11 +54,12 @@ const Icon: React.FC<{ kind: IconKind; s: Scene }> = ({ kind, s }) => {
   );
 };
 
-const StopStamp: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
+const StopStamp: SceneDefinition<Props>['Component'] = ({ props, spec, ctx }) => {
   const s = useScene(ctx);
   const t0 = s.at(props.cue ?? 'enter', 0);
-  const tHit = s.at(props.cueStamp ?? 'stamp', t0 + 34);
-  const p = s.spr(t0);
+  const tHit = s.cl(s.at(props.cueStamp ?? 'stamp', t0 + 34), 30);
+  // first scene of the reel (cover frame): the card is already ~settled on frame 0 (entrance started 14 f earlier)
+  const p = s.spr(spec.start === 0 ? t0 - 14 : t0);
   // stamp drop: 6 approach frames (accelerating), then impact
   const fall = Math.min(1, Math.max(0, (s.frame - (tHit - 7)) / 7));
   const fallE = fall * fall;
@@ -71,7 +72,10 @@ const StopStamp: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
   const shakeX = Math.sin(since * 2.7) * shakeAmp;
   const shakeY = Math.cos(since * 3.3) * shakeAmp * 0.7;
   const word = props.stamp.toUpperCase();
-  const fs = Math.min(240, 800 / (word.length * 0.5));
+  const fs = Math.max(90, Math.min(150, 310 / (word.length * 0.5)));
+  // stamp centre: lower-right part of the card, away from the title, the subtitle and the icon
+  const SX = 686;
+  const SY = 454;
   const stampColor = s.night ? s.p.accent : '#E3341A';
   return (
     <Frame style={{ transform: `translate(${shakeX}px, ${shakeY}px)` }}>
@@ -79,10 +83,10 @@ const StopStamp: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
       <div
         style={{
           position: 'absolute',
-          left: 90,
+          left: 20,
           top: 20,
-          width: 780,
-          height: 640,
+          width: 920,
+          height: 560, // card + back cards + shadow end by y = 1230 in the frame (the mascot's hair starts ~1270)
           opacity: fade(p),
           transform: `translateY(${(1 - p) * 70 + float(s, 5)}px) rotate(${-3 + (1 - p) * -6}deg) scale(${0.9 + 0.1 * p})`,
         }}
@@ -92,9 +96,9 @@ const StopStamp: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
         ))}
         <div style={cardStyle(s, { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: "flex-start", gap: 14, paddingTop: 40, overflow: 'hidden' })}>
           <div style={{ fontFamily: FONTS.display, fontSize: 92, lineHeight: 1, color: s.p.cardInk, textTransform: 'uppercase', textAlign: 'center', padding: '0 30px' }}>{props.item.title}</div>
-          {props.item.subtitle ? <div style={{ fontFamily: FONTS.sans, fontWeight: 600, fontSize: 40, color: s.p.muted }}>{props.item.subtitle}</div> : null}
-          <div style={{ transform: 'scale(1.35)', marginTop: 34 }}><Icon kind={props.item.icon ?? 'camera'} s={s} /></div>
-          <div style={{ position: 'absolute', left: 36, bottom: 26, fontFamily: FONTS.mono, fontSize: 28, color: s.p.muted }}>{props.footnote ?? '// seen 1,000 times'}</div>
+          {props.item.subtitle ? <div style={{ fontFamily: FONTS.sans, fontWeight: 600, fontSize: 40, color: s.night ? s.p.muted : '#5E5B55' }}>{props.item.subtitle}</div> : null}
+          <div style={{ transform: 'scale(1.35)', marginTop: 40, alignSelf: 'flex-start', marginLeft: 140 }}><Icon kind={props.item.icon ?? 'camera'} s={s} /></div>
+          <div style={{ position: 'absolute', left: 36, bottom: 26, fontFamily: FONTS.mono, fontSize: 28, color: s.night ? s.p.muted : '#5E5B55' }}>{props.footnote ?? '// seen 1,000 times'}</div>
           <div style={{ position: 'absolute', right: 30, top: 24, width: 40, height: 40, borderRadius: 20, background: s.p.accent }} />
         </div>
       </div>
@@ -103,9 +107,9 @@ const StopStamp: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
         <svg style={{ position: 'absolute', left: 0, top: 0, width: 960, height: 760, overflow: 'visible' }}>
           {Array.from({ length: 14 }, (_, i) => {
             const a = (i / 14) * Math.PI * 2;
-            const r0 = 230 + since * 22;
-            const r1 = r0 + 60 - since * 3;
-            return <line key={i} x1={480 + Math.cos(a) * r0 * 1.3} y1={440 + Math.sin(a) * r0 * 0.75} x2={480 + Math.cos(a) * r1 * 1.3} y2={440 + Math.sin(a) * r1 * 0.75} stroke={stampColor} strokeWidth={8 * (1 - since / 12)} strokeLinecap="round" opacity={1 - since / 12} />;
+            const r0 = 120 + since * 16;
+            const r1 = r0 + 50 - since * 3;
+            return <line key={i} x1={SX + Math.cos(a) * r0 * 1.3} y1={SY + Math.sin(a) * r0 * 0.75} x2={SX + Math.cos(a) * r1 * 1.3} y2={SY + Math.sin(a) * r1 * 0.75} stroke={stampColor} strokeWidth={8 * (1 - since / 12)} strokeLinecap="round" opacity={1 - since / 12} />;
           })}
         </svg>
       ) : null}
@@ -114,8 +118,8 @@ const StopStamp: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
         <div
           style={{
             position: 'absolute',
-            left: 480 - 400,
-            top: 400 - 150,
+            left: SX - 400,
+            top: SY - 150,
             width: 800,
             height: 300,
             display: 'flex',

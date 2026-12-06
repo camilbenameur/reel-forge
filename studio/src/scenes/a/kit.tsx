@@ -9,9 +9,12 @@ import { SCENE_BOX, type SceneContext } from '../contract';
 export interface Scene {
   frame: number;
   fps: number;
+  dur: number; // scene length in frames
   p: Palette;
   night: boolean;
   edge: string; // color of the thin borders
+  // clamps a time (frames) so that the element starts at the latest `margin` frames before the scene end
+  cl: (t: number, margin?: number) => number;
   at: (name?: string, fallback?: number) => number;
   // spring 0 → 1 (with overshoot) starting on the cue
   spr: (at: number, kind?: SpringName) => number;
@@ -26,10 +29,13 @@ export const useScene = (ctx: SceneContext): Scene => {
   return {
     frame,
     fps: ctx.fps,
+    dur: ctx.durationInFrames,
     p,
     night,
     edge: night ? 'rgba(244,242,238,0.30)' : '#0A0A0A',
-    at: (name, fallback = 0) => ctx.cue(name, fallback),
+    cl: (t, margin = 24) => Math.max(0, Math.min(t, ctx.durationInFrames - margin)),
+    // safety net: no cue can fall in the last 12 frames of the scene
+    at: (name, fallback = 0) => Math.max(0, Math.min(ctx.cue(name, fallback), ctx.durationInFrames - 12)),
     spr: (at, kind = 'snap') => springAt(frame, ctx.fps, at, kind),
     prog: (from, dur, easing = Easing.out(Easing.cubic)) =>
       interpolate(frame, [from, from + Math.max(1, dur)], [0, 1], {
@@ -221,7 +227,9 @@ export const fmtNum = (n: number, decimals = 0): string => {
 };
 
 // Constant slight vertical float of the main object.
-export const float = (s: Scene, amp = 6, period = 3.4, phase = 0) => drift(s.frame, s.fps, amp, period, phase);
+// Ramps to 0 over the last 10 frames of the scene so the card settles (the video can end on a still frame).
+export const float = (s: Scene, amp = 6, period = 3.4, phase = 0) =>
+  drift(s.frame, s.fps, amp, period, phase) * clamp01((s.dur - 7 - s.frame) / 10); // reaches 0 six frames before the end: the last scene ends on a still frame
 
 // Title bar with 3 dots (application window).
 export const TitleBar: React.FC<{ title: string; dark?: boolean; s: Scene; height?: number }> = ({

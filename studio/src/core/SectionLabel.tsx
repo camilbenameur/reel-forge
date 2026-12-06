@@ -2,11 +2,16 @@
 // ("API KEYS 2", value in the accent color). On a section change: typing effect + small spring.
 import React from 'react';
 import { spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { typed, SPRINGS } from './motion';
+import { SPRINGS } from './motion';
 import { FONTS, LAYOUT, type Palette } from './theme';
-import type { Section } from './types';
+import type { Section, SceneSpec } from './types';
 
-export const SectionLabel: React.FC<{ sections: Section[]; pal: Palette }> = ({ sections, pal }) => {
+// Scenes that draw their own n/N progress: the top-right counter would duplicate it, so it is hidden while they are on screen.
+const SELF_COUNTING = new Set(['step-grid', 'checklist', 'timeline-steps']);
+const LABEL_SIZE = 35;
+const START_CHARS = 7; // a label that replaces another starts with a few characters already typed (no blank label on the cut)
+
+export const SectionLabel: React.FC<{ sections: Section[]; pal: Palette; scenes?: SceneSpec[] }> = ({ sections, pal, scenes = [] }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -20,19 +25,27 @@ export const SectionLabel: React.FC<{ sections: Section[]; pal: Palette }> = ({ 
   const prev = idx > 0 ? sections[idx - 1] : undefined;
   const at = Math.round(sec.start * fps);
   const text = `// ${sec.label}`;
-  const shown = typed(frame, fps, at, text, 48);
+  const initial = at <= 0 ? text.length : START_CHARS; // frame 0: first label fully typed
+  const typeIn = (str: string, cps: number, delay = 0) =>
+    str.slice(0, Math.min(str.length, initial + Math.max(0, Math.floor(((frame - at - delay) / fps) * cps))));
+  const shown = at <= 0 ? text : typeIn(text, 48);
   const typing = shown.length < text.length;
-  const caret = typing || Math.floor((frame - at) / 8) % 2 === 0 ? (frame - at < fps * 1.2 ? '▍' : '') : '';
+  const caret = at <= 0 ? '' : typing || Math.floor((frame - at) / 8) % 2 === 0 ? (frame - at < fps * 1.2 ? '▍' : '') : '';
 
-  const counter = sec.counter;
+  const secEnd = idx + 1 < sections.length ? Math.round(sections[idx + 1].start * fps) : Infinity;
+  const selfCounting = scenes.some(
+    (sc) => SELF_COUNTING.has(sc.type) && Math.round(sc.start * fps) <= frame && frame < Math.round(sc.end * fps) && Math.round(sc.start * fps) < secEnd,
+  );
+  const counter = selfCounting ? undefined : sec.counter;
   let counterNode: React.ReactNode = null;
   if (counter) {
-    const labelShown = typed(frame, fps, at + 3, counter.label.toUpperCase(), 40);
+    const labelText = counter.label.toUpperCase();
+    const labelShown = at <= 0 ? labelText : typeIn(labelText, 40, 2);
     const changed = !prev?.counter || prev.counter.value !== counter.value;
     const p = changed
-      ? spring({ frame: frame - (at + 6), fps, config: SPRINGS.pop })
+      ? (at <= 0 ? 1 : spring({ frame: frame - (at + 2), fps, config: SPRINGS.pop }))
       : 1;
-    const valueShown = frame >= at + 4;
+    const valueShown = true;
     counterNode = (
       <div
         style={{
@@ -43,7 +56,7 @@ export const SectionLabel: React.FC<{ sections: Section[]; pal: Palette }> = ({ 
           alignItems: 'baseline',
           gap: 14,
           fontFamily: FONTS.mono,
-          fontSize: 28,
+          fontSize: LABEL_SIZE - 2,
           letterSpacing: '0.06em',
           color: pal.ink,
           whiteSpace: 'pre',
@@ -56,7 +69,7 @@ export const SectionLabel: React.FC<{ sections: Section[]; pal: Palette }> = ({ 
               display: 'inline-block',
               color: pal.accent,
               fontWeight: 800,
-              fontSize: 34,
+              fontSize: 42,
               transform: `scale(${0.6 + 0.4 * p})`,
               transformOrigin: 'right center',
               opacity: Math.min(1, p * 2.5),
@@ -77,7 +90,7 @@ export const SectionLabel: React.FC<{ sections: Section[]; pal: Palette }> = ({ 
           left: 80,
           top: LAYOUT.sectionLabelY,
           fontFamily: FONTS.mono,
-          fontSize: 28,
+          fontSize: LABEL_SIZE,
           fontWeight: 500,
           letterSpacing: '0.02em',
           color: pal.ink,

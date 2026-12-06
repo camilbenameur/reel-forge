@@ -4,7 +4,9 @@ import { interpolate, interpolateColors } from 'remotion';
 import { PALETTES, type Palette } from './theme';
 import type { SceneSpec, Theme } from './types';
 
-export const BLEND_FRAMES = 7;
+// 0 = hard cut on the frame where the scene changes. A 7-frame linear blend went through a muddy mid-grey where the
+// captions and the label were unreadable (paper ink on grey, then night ink on grey): a reveal reads better as a cut.
+export const BLEND_FRAMES = 0;
 
 interface ThemeEvent {
   frame: number;
@@ -45,6 +47,7 @@ export const nightAt = (events: ThemeEvent[], frame: number): number => {
   const curV = cur.theme === 'night' ? 1 : 0;
   if (i === 0) return curV;
   const prevV = events[i - 1].theme === 'night' ? 1 : 0;
+  if (BLEND_FRAMES <= 0) return curV;
   return interpolate(frame, [cur.frame, cur.frame + BLEND_FRAMES], [prevV, curV], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',

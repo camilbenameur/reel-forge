@@ -21,7 +21,7 @@ export const PALETTES: Record<Theme, Palette> = {
     bg: '#F5F3EF',
     dot: 'rgba(10,10,10,0.10)',
     ink: '#0A0A0A',
-    muted: '#8A867F',
+    muted: '#6E6A64',
     accent: '#FF4A20',
     accentDark: '#C9361A',
     card: '#FFFFFF',
@@ -34,7 +34,7 @@ export const PALETTES: Record<Theme, Palette> = {
     bg: '#0A0A0A',
     dot: 'rgba(255,255,255,0.08)',
     ink: '#F4F2EE',
-    muted: '#5E5C58',
+    muted: '#8C8983',
     accent: '#FEED66',
     accentDark: '#D9C53F',
     card: '#151515',
@@ -46,21 +46,23 @@ export const PALETTES: Record<Theme, Palette> = {
 };
 
 // Families declared by core/fonts.tsx (OFL files in public/fonts).
+// Every stack falls back on a BUNDLED font (Inter Tight) before any system font: a render machine without system fonts
+// (the ARM render VM has none) otherwise draws tofu boxes for glyphs a display font lacks (arrows, check marks...).
 export const FONTS = {
-  sans: '"Inter Tight", system-ui, sans-serif',         // captions, interface text
-  serif: '"Instrument Serif", Georgia, serif',          // keywords, in italics
-  display: '"Anton", "Bebas Neue", Impact, sans-serif', // condensed uppercase titles
-  mono: '"JetBrains Mono", Consolas, monospace',        // labels such as "// 03 — the stack"
+  sans: '"Inter Tight", system-ui, sans-serif',                         // captions, interface text
+  serif: '"Instrument Serif", "Inter Tight", Georgia, serif',          // keywords, in italics
+  display: '"Anton", "Bebas Neue", "Inter Tight", Impact, sans-serif', // condensed uppercase titles
+  mono: '"JetBrains Mono", "Inter Tight", Consolas, monospace',        // labels such as "// 03 — the stack"
 } as const;
 
 export const CANVAS = { width: 1080, height: 1920 } as const;
 
 // Layout zones (pixels on 1080x1920). The mascot occupies the bottom-right corner.
 export const LAYOUT = {
-  sectionLabelY: 120,                                   // mono label and counter
-  captions: { x: 80, y: 250, width: 900, maxLines: 3, fontSize: 64, lineHeight: 1.12 },
+  sectionLabelY: 220,                                   // mono label and counter (below the Instagram header zone, above the captions)
+  captions: { x: 80, y: 300, width: 900, maxLines: 3, fontSize: 64, lineHeight: 1.12 },
   scene: { x: 60, y: 560, width: 960, height: 760 },
-  avatar: { x: 560, y: 1290, width: 520, height: 630 }, // bottom-right anchor, overflows the frame at the bottom
+  avatar: { x: 465, y: 1262, width: 520, height: 630 }, // bottom-right anchor, overflows the frame at the bottom
   safeRight: 140,                                       // vertical buttons of the platform UI
   safeBottom: 380,                                      // caption and bar of the platform UI
 } as const;

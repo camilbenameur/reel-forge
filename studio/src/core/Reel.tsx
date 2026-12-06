@@ -5,7 +5,7 @@ import { AbsoluteFill, Audio, Sequence, staticFile, useCurrentFrame, useVideoCon
 import { Avatar } from '../avatar/Avatar';
 import { Background } from './Background';
 import { Captions } from './Captions';
-import { SceneHost, EXIT_FRAMES } from './SceneHost';
+import { SceneHost } from './SceneHost';
 import { SectionLabel } from './SectionLabel';
 import { blendPalette, nightAt, sceneFrames, themeEvents, themeOfNight } from './themeTimeline';
 import type { Timeline } from './types';
@@ -34,24 +34,34 @@ export const Reel: React.FC<Timeline> = (timeline) => {
       {scenes.map((spec, i) => {
         const { from, duration } = sceneFrames(spec, fps);
         const last = i === scenes.length - 1;
-        // A scene stays mounted until the start of the next one: its exit (EXIT_FRAMES) overlaps the entrance of the
-        // next one instead of leaving a gap. The last one holds until the very end (tail included).
-        const hold = last ? Math.max(duration, total - from) : duration + EXIT_FRAMES;
+        // Hard theme cut (paper <-> night) right after / before this scene: no exit fade before it, and the scene after
+        // it enters already mostly visible (no empty first frame).
+        const baseT = timeline.theme;
+        const myT = spec.theme ?? baseT;
+        const nextS = scenes[i + 1];
+        const prevS = scenes[i - 1];
+        const cutOut = !!nextS && (nextS.theme ?? baseT) !== myT && sceneFrames(nextS, fps).from <= from + duration + 1;
+        const cutIn = !!prevS && (prevS.theme ?? baseT) !== myT && sceneFrames(prevS, fps).from + sceneFrames(prevS, fps).duration >= from - 1;
+        // A scene is mounted exactly until the start of the next one (its exit runs inside its own duration, so two
+        // cards are never on screen together). The last one holds until the very end (tail included).
+        const hold = last ? Math.max(duration, total - from) : duration;
         return (
-          <Sequence key={spec.id} from={from} durationInFrames={Math.max(hold, EXIT_FRAMES + 1)} layout="none">
+          <Sequence key={spec.id} from={from} durationInFrames={Math.max(hold, 1)} layout="none">
             <SceneHost
               spec={spec}
               fromFrame={from}
               durationInFrames={duration}
               theme={spec.theme ?? timeline.theme}
               isLast={last}
+              hardCutOut={cutOut}
+              hardCutIn={cutIn}
               words={timeline.words}
             />
           </Sequence>
         );
       })}
 
-      <SectionLabel sections={timeline.sections} pal={pal} />
+      <SectionLabel sections={timeline.sections} pal={pal} scenes={scenes} />
       <Captions pages={timeline.captions} words={timeline.words} pal={pal} language={timeline.language} />
 
       {timeline.avatar?.visible && <Avatar track={timeline.avatar} words={timeline.words} theme={theme} />}
