@@ -7,6 +7,7 @@ import { computeState, type FigureState } from './anim';
 import { PoseArms, Torso } from './body';
 import { Head } from './head';
 import { AVATAR_STYLE, type AvatarStyle } from './style';
+import { lookOf } from './looks';
 
 export { AVATAR_STYLE } from './style';
 
@@ -14,7 +15,7 @@ export { AVATAR_STYLE } from './style';
 export const FIGURE_BOX = { width: 520, height: 630 } as const;
 
 // Scale and vertical offset of the mascot in the canvas (8 % reduction, 30 px lower).
-export const AVATAR_SCALE = 0.92;
+export const AVATAR_SCALE = 0.82;
 export const AVATAR_SHIFT_Y = 30;
 
 // Slight tilt / offset of the head depending on the pose (degrees, local pixels).
@@ -46,7 +47,7 @@ export const Figure: React.FC<{ state: FigureState; style?: AvatarStyle }> = ({ 
   const hDx = prv.dx + (cur.dx - prv.dx) * mix;
 
   const nodRot = st.nod * 2.6;
-  const nodDy = st.nod * 6 + (1 - st.bounce) * -8;
+  const nodDy = st.nod * 6 + (1 - st.bounce) * 6;
   const breathY = 1 + 0.01 * st.breathe;
   const rot = hRot + nodRot;
   const pivotY = (NECK.y - HEAD_CY) / HEAD_SCALE;
@@ -56,23 +57,20 @@ export const Figure: React.FC<{ state: FigureState; style?: AvatarStyle }> = ({ 
     `rotate(${st.sway} 300 720) ` +
     `translate(300 720) scale(1 ${breathY}) translate(-300 -720)`;
 
+  const bodyDy = (1 - st.bounce) * 6 * 0.3; // torso and arms follow the head dip a little so it does not detach
+
   const arms = (layer: 'back' | 'front') => (
-    <>
-      {st.prevPose && st.poseMix < 1 && (
-        <PoseArms pose={st.prevPose} s={style} layer={layer} t={st.t} bounce={1} />
-      )}
-      <g opacity={st.poseMix}>
-        <PoseArms pose={st.pose} s={style} layer={layer} t={st.t} bounce={st.bounce} />
-      </g>
-    </>
+    <PoseArms pose={st.pose} prevPose={st.prevPose} k={st.poseMix} s={style} layer={layer} t={st.t} calm={st.calm} />
   );
 
   return (
     <g transform={bodyTransform}>
-      <g transform="translate(0 -18)">
-        <Torso s={style} />
+      <g transform={`translate(0 ${bodyDy})`}>
+        <g transform="translate(0 -18)">
+          <Torso s={style} />
+        </g>
+        {arms('back')}
       </g>
-      {arms('back')}
       <g
         transform={`translate(${NECK.x + hDx} ${NECK.y + hDy + nodDy}) rotate(${rot}) scale(${HEAD_SCALE}) translate(0 ${-pivotY})`}
       >
@@ -87,18 +85,20 @@ export const Figure: React.FC<{ state: FigureState; style?: AvatarStyle }> = ({ 
           brow={st.brow}
           smile={st.smile}
           smirk={st.smirk}
+          wink={st.wink}
         />
       </g>
-      {arms('front')}
+      <g transform={`translate(0 ${bodyDy})`}>{arms('front')}</g>
     </g>
   );
 };
 
 export const Avatar: React.FC<{ track: AvatarTrack; words: Word[]; theme: Theme }> = ({ track, words, theme }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, durationInFrames } = useVideoConfig();
   if (!track.visible) return null;
-  const state = computeState(track, words, frame, fps);
+  const look = lookOf(track.look);
+  const state = computeState(track, words, frame, fps, { durationInFrames, bigMove: look.isBigMove });
   const pal = PALETTES[theme];
   return (
     <svg
@@ -111,12 +111,12 @@ export const Avatar: React.FC<{ track: AvatarTrack; words: Word[]; theme: Theme 
         top: LAYOUT.avatar.y,
         overflow: 'visible',
         // VI4: the mascot does not dominate the scene: 8 % smaller (anchored at the top), 30 px lower.
-        transform: `translateY(${AVATAR_SHIFT_Y}px) scale(${AVATAR_SCALE})`,
+        transform: `translate(${look.place?.dx ?? 0}px, ${AVATAR_SHIFT_Y + (look.place?.dy ?? 0)}px) scale(${AVATAR_SCALE})`,
         transformOrigin: '50% 0%',
-        filter: `drop-shadow(0 10px 16px ${pal.shadow})`,
+        filter: look.shadow ? `drop-shadow(0 10px 16px ${pal.shadow})` : undefined,
       }}
     >
-      <Figure state={state} />
+      <look.Figure state={state} pal={pal} theme={theme} />
     </svg>
   );
 };

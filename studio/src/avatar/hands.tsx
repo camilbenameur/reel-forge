@@ -103,7 +103,7 @@ export const Hand: React.FC<{
   // 'fist' and 'thumb'
   const thumbUp = type === 'thumb';
   const thumb: Finger = thumbUp
-    ? { d: 'M -17,-34 C -27,-52 -26,-74 -22,-92', w: 17 }
+    ? { d: 'M -18,-46 C -30,-60 -33,-80 -29,-98', w: 26 } // short thumb rising from the side of the fist, not a long index
     : { d: 'M -26,-18 C -18,-34 -4,-40 10,-34', w: 15 };
   return (
     <g>
@@ -118,7 +118,7 @@ export const Hand: React.FC<{
       {thumbUp ? (
         <>
           <Strokes fingers={[thumb]} color={s.skin} />
-          <ellipse cx={-22} cy={-86} rx={5.5} ry={4.5} fill="#F3D9C4" opacity={0.85} />
+          <ellipse cx={-29} cy={-100} rx={7} ry={5} fill="#F3D9C4" opacity={0.85} />
           <path d="M -34,-30 C -30,-24 -24,-20 -14,-18" stroke={line} strokeWidth={2} fill="none" opacity={0.6} />
         </>
       ) : (

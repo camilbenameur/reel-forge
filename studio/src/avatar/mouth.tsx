@@ -54,9 +54,10 @@ const EXPR: Record<Expression, ExprMod> = {
 };
 
 // In silence (X), some expressions open the mouth on their own.
+// Kept small: a wide-open mouth while the voice is silent reads as a lip-sync error, not as an expression.
 const REST_OVERRIDE: Partial<Record<Expression, Partial<MouthParams>>> = {
-  surprised: { w: 34, h: 28, up: 0.45, round: 1, lower: 7 },
-  laugh: { w: 80, h: 32, up: 0.25, round: 0.35, teeth: 0.32, tongue: 0.7, lower: 7 },
+  surprised: { w: 26, h: 10, up: 0.45, round: 1, lower: 7 },
+  laugh: { w: 78, h: 0, up: 0.5, round: 0.1, teeth: 0, tongue: 0, lower: 0 }, // lips closed in silence: no teeth
 };
 
 export const Mouth: React.FC<{
@@ -68,7 +69,8 @@ export const Mouth: React.FC<{
   cy?: number;
   smile?: number; // 0..1: slight smile added (emphasis word)
   smirk?: number; // 0..1: smirk, right side of the screen
-}> = ({ a, b, mix, expression, s, cy = 120, smile = 0, smirk = 0 }) => {
+  wScale?: number; // width multiplier (face proportions)
+}> = ({ a, b, mix, expression, s, cy = 120, smile = 0, smirk = 0, wScale = 1 }) => {
   const rawId = useId().replace(/[^a-zA-Z0-9]/g, '_');
   const base0 = EXPR[expression];
   const mod: ExprMod = {
@@ -85,7 +87,7 @@ export const Mouth: React.FC<{
     return over ? { ...base, ...over } : base;
   };
   const p = lerpParams(forShape(a), forShape(b), mix);
-  const w = p.w * mod.wMul;
+  const w = p.w * mod.wMul * wScale;
   const h = Math.max(0, p.h + (p.h > 1 ? mod.hAdd : 0));
   const cx = mod.dx;
   const kx = (w / 2) * (0.45 + 0.55 * p.round);

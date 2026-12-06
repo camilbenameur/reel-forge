@@ -1,14 +1,18 @@
 // Mascot animation: pure functions of the current frame and of the seed (no Math.random,
 // no clock). Everything the rig needs to know at frame N comes out of computeState().
-import { interpolate, random, spring } from 'remotion';
+import { random, spring } from 'remotion';
+import { isBigMove } from './body';
 import type { AvatarTrack, Expression, MouthShape, Pose, Word } from '../core/types';
 
 export interface FigureState {
   pose: Pose;
-  prevPose: Pose | null;     // previous pose, still visible during the 3-frame fade
-  poseMix: number;           // 0 to 1: opacity of the current pose over the previous one
-  bounce: number;            // 10-frame spring on pose change (1 = at rest, overshoots slightly)
+  prevPose: Pose | null;     // previous pose, the arms travel from it during the transition
+  poseMix: number;           // 0 to 1 (overshoots slightly): progress of the joint interpolation prev -> current pose
+  poseAge?: number;          // frames since the current pose run started moving (POSE_LEAD_FRAMES before its key)
+  bounce: number;            // 1 at rest, dips towards 0 and back over ~14 frames on a pose change (eased, no step)
   expression: Expression;
+  prevExpression?: Expression; // expression of the previous key (looks that blend faces read it with exprMix)
+  exprMix?: number;          // 0 to 1: blend prevExpression -> expression over ~6 frames around the key
   mouthA: MouthShape;        // previous shape
   mouthB: MouthShape;        // current shape (anticipated by one frame)
   mouthMix: number;          // 0 to 1: A to B fade over 2 frames
@@ -18,10 +22,12 @@ export interface FigureState {
   nod: number;               // 0 to 1 to 0: head nod (emphasis word)
   smile: number;             // 0 to 1: slight smile on emphasis words
   smirk: number;             // 0 to 1: smirk + raised eyebrows (point-self pose)
+  wink: number;              // 0 to 1: right eyelid closed by a one-shot wink
   breathe: number;           // -1 → 1
   sway: number;              // degrees
   slide: number;             // 0 (out of frame, below) to 1 (in place)
   t: number;                 // seconds, for the continuous hand movements
+  calm: number;              // 1 = idle arm drift at full amplitude, ramps to 0 over the last 10 frames of the composition
 }
 
 export const REST_STATE: FigureState = {
@@ -39,15 +45,28 @@ export const REST_STATE: FigureState = {
   nod: 0,
   smile: 0,
   smirk: 0,
+  wink: 0,
   breathe: 0,
   sway: 0,
   slide: 1,
   t: 0,
+  calm: 1,
 };
 
 // Mouth lead over the sound, in frames. 0: no lead anywhere (mouth.json follows the sound and the studio adds nothing);
 // 1 would put the mouth one frame (33 ms) ahead of the sound. Changing it here is the only place to do it.
 export const MOUTH_LEAD_FRAMES = 0;
+
+// Pose transitions: the arms start moving this many frames before the pose key (anticipation) and follow this spring.
+export const POSE_LEAD_FRAMES = 3;
+const POSE_SPRING = { damping: 16, stiffness: 190, mass: 0.7 } as const;
+// Leaving a pose where a hand covers the face: slower and overdamped (no overshoot), the arm retracts in body.tsx.
+const EXIT_FRONT_SPRING = { damping: 11, stiffness: 40, mass: 0.7 } as const; // critically damped, ~16-20 frames
+const BIG_MOVE_SPRING = { damping: 16.7, stiffness: 100, mass: 0.7 } as const;  // critically damped, ~10 frames
+const FRONT_POSES: ReadonlySet<Pose> = new Set<Pose>(['facepalm', 'thinking']);
+export const CALM_FRAMES = 10;
+const WINK_AFTER_POSE = 8;
+const WINK_PROFILE = [0.5, 1, 1, 1, 1, 1, 1, 0.7, 0.3];
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -152,27 +171,36 @@ export const computeState = (
   words: Word[],
   frame: number,
   fps: number,
-  opts: { still?: boolean } = {},
+  // bigMove: which pose changes take the slower spring; a look with its own arms passes its own test (LookDef.isBigMove)
+  opts: { still?: boolean; durationInFrames?: number; bigMove?: (from: Pose, to: Pose) => boolean } = {},
 ): FigureState => {
   const seed = track.seed ?? 0;
   const t = frame / fps;
 
-  // current pose: last key whose time has been reached
+  // current pose: last key whose time has been reached. The arm move starts POSE_LEAD_FRAMES before the key so the
+  // gesture lands on the word instead of trailing it.
   const poses = track.poses;
   let idx = -1;
   for (let i = 0; i < poses.length; i++) {
-    if (Math.round(poses[i].t * fps) <= frame) idx = i;
+    if (Math.round(poses[i].t * fps) - POSE_LEAD_FRAMES <= frame) idx = i;
     else break;
   }
-  const first = idx <= 0; // no key or first key: no bounce nor fade
+  // Expression-only keys (same pose as the previous key) do not restart the arm move or the head dip: walk back to the
+  // first key of the run of identical poses.
+  let run = idx;
+  while (run > 0 && poses[run].pose === poses[run - 1].pose) run--;
+  const first = run <= 0; // no key or first key: no transition
   const cur = poses[Math.max(0, idx)] ?? { t: 0, pose: 'neutral' as Pose, expression: 'neutral' as Expression };
-  const prev = !first ? poses[idx - 1] : null;
-  const keyFrame = Math.round(cur.t * fps);
+  const prev = !first ? poses[run - 1] : null;
+  const keyFrame = Math.round(poses[Math.max(0, run)].t * fps) - POSE_LEAD_FRAMES;
   const age = Math.max(0, frame - keyFrame);
-  const poseMix = first ? 1 : clamp01(age / 3);
-  const bounce = first
-    ? 1
-    : spring({ frame: age, fps, config: { damping: 7, stiffness: 260, mass: 0.6 }, durationInFrames: 10 });
+  // Joint interpolation driven by a spring: ~7 frames to arrive, ~4 % overshoot, settled at ~14 frames.
+  const rawMix = first ? 1 : spring({ frame: age, fps, config: !prev ? POSE_SPRING : FRONT_POSES.has(prev.pose) ? EXIT_FRONT_SPRING : (opts.bigMove ?? isBigMove)(prev.pose, cur.pose) ? BIG_MOVE_SPRING : POSE_SPRING });
+  // arms-open reaches the edge of the frame: no overshoot into or out of it
+  const poseMix = cur.pose === 'arms-open' || prev?.pose === 'arms-open' ? Math.min(1, rawMix) : rawMix;
+  // Head dip on a pose change: eased 0 -> 1 -> 0 over 14 frames (no step on the first frame). bounce = 1 - dip.
+  const dipU = first ? 1 : clamp01(age / 14);
+  const bounce = 1 - Math.sin(Math.PI * dipU) * (1 - 0.25 * dipU);
 
   // mouth: key in force at the frame + MOUTH_LEAD_FRAMES. mouth.json follows the sound with no lead (LEAD_FRAMES = 0 in
   // reelforge/mouth.py) and MOUTH_LEAD_FRAMES is 0 too: there is no lead at all; if one is wanted it is applied only here.
@@ -189,35 +217,55 @@ export const computeState = (
   const mouthB: MouthShape = mi >= 0 ? mouth[mi].shape : 'X';
   const mouthA: MouthShape = mi > 0 ? mouth[mi - 1].shape : mouthB;
   const mAge = mi >= 0 ? look - Math.round(mouth[mi].t * fps) : 9;
-  const mouthMix = clamp01((mAge + 1) / 2);
+  // lips close at once on m/b/p (A): with the 2-frame blend a 2-frame closure was fully shut for one frame only
+  const mouthMix = mouthB === 'A' ? 1 : clamp01((mAge + 1) / 2);
 
   if (opts.still) {
-    return { ...REST_STATE, pose: cur.pose, prevPose: null, expression: cur.expression, mouthA, mouthB, mouthMix, t };
+    return { ...REST_STATE, pose: cur.pose, prevPose: null, expression: cur.expression, mouthA, mouthB, mouthMix, t,
+      wink: cur.expression === 'wink' ? 1 : 0 };
   }
+
+  // 'wink' is a one-shot: the eye closes for a few frames on the key, then the face holds a smile (a wink held for
+  // seconds read as a lazy eye). The key's own time is used, not the pose lead.
+  // When the wink key also changes the pose, the wink waits for the arm to land (WINK_AFTER_POSE frames) instead of
+  // competing with the gesture.
+  const winkDelay = cur.expression === 'wink' && !first && run === idx ? WINK_AFTER_POSE : 0;
+  const exprAge = frame - Math.round(cur.t * fps) - winkDelay;
+  const isWink = cur.expression === 'wink';
+  const wink = isWink ? WINK_PROFILE[exprAge] ?? 0 : 0;
+  const expression: Expression = isWink && exprAge >= WINK_PROFILE.length ? 'smile' : cur.expression;
+  const prevKey = idx > 0 ? poses[idx - 1] : null;
+  const prevExpression: Expression = prevKey ? (prevKey.expression === 'wink' ? 'smile' : prevKey.expression) : expression;
+  const exprMix = prevKey ? clamp01((frame - Math.round(cur.t * fps) + 3) / 6) : 1;
 
   const emph = emphasisAt(words, t);
   const ph1 = random(`breath-${seed}`) * Math.PI * 2;
   const ph2 = random(`sway-${seed}`) * Math.PI * 2;
-  const slide = spring({ frame, fps, config: { damping: 16, stiffness: 90, mass: 1 }, durationInFrames: 24 });
 
   return {
     pose: cur.pose,
     prevPose: prev ? prev.pose : null,
     poseMix,
+    poseAge: age,
     bounce,
-    expression: cur.expression,
+    expression,
+    prevExpression,
+    exprMix,
     mouthA,
     mouthB,
     mouthMix,
+    wink,
     blink: blinkAmount(frame, seed),
     gaze: gazeAt(frame, seed),
     brow: emph.brow,
     nod: emph.nod,
     smile: emph.smile,
-    smirk: (cur.pose === 'point-self' ? poseMix : 0) + (prev && prev.pose === 'point-self' ? 1 - poseMix : 0),
+    smirk: (cur.pose === 'point-self' ? clamp01(poseMix) : 0) + (prev && prev.pose === 'point-self' ? 1 - clamp01(poseMix) : 0),
     breathe: Math.sin((2 * Math.PI * t) / 3.5 + ph1),
     sway: Math.sin((2 * Math.PI * t) / 6.4 + ph2),
-    slide: interpolate(slide, [0, 1], [0, 1]),
+    // fully in place from frame 0 (the thumbnail) : no slide-in
+    slide: 1,
     t,
+    calm: opts.durationInFrames ? clamp01((opts.durationInFrames - 1 - frame) / CALM_FRAMES) : 1,
   };
 };
