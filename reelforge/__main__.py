@@ -124,11 +124,16 @@ def build_parser() -> argparse.ArgumentParser:
     gp = sp.add_parser("gpu", help="serverless GPU app: deploy | status | balance | stop | costs",
                        description="Manage the serverless GPU voice app.")
     gp.add_argument("arguments", nargs=argparse.REMAINDER, help="deploy|status|balance|stop|costs [options]")
+    from .longform import cli as long_cli
+    long_cli.add_parser(sp)
     return p
 
 
 def _dispatch(a: argparse.Namespace) -> int:
     cmd = a.command
+    if cmd == "long":
+        from .longform import cli as long_cli
+        return long_cli.dispatch(a)
     if cmd == "gpu":
         from .gpu.__main__ import main as gpu_main
         return int(gpu_main(list(a.arguments)) or 0)

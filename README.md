@@ -6,6 +6,8 @@ format, with a human review before anything is spent or published.
 A Python package (`reelforge`) orchestrates the work; a Remotion project (`studio/`) renders the pixels. The only contract
 between the two is one file, `timeline.json` ([docs/timeline-contract.md](docs/timeline-contract.md)).
 
+Besides the vertical reel, reelforge has a **long-form mode** (2 to 30 minute landscape videos): see [Long-form mode](#long-form-mode).
+
 ## The format
 
 - Cream dotted-paper background (`#F5F3EF`).
@@ -51,6 +53,22 @@ reelforge never publishes anything. Two points always need a person:
 `package` writes `caption.txt` and `cover.jpg` and a `qa/compliance.md` listing what the publisher must tick by hand (AI label,
 voice consent, licences, caption). Publishing is manual.
 
+## Long-form mode
+
+A narrator explains one subject over a sequence of slowly moving still images, with subtitles, in 1920x1080. The unit is the
+shot (a few sentences + one image prompt); the voice is synthesised shot by shot, so the picture follows the voice without any
+speech recognition. Same human gates as the reels: the script is reviewed before anything is spent, and nothing is published.
+
+    python -m reelforge long all "How noise-cancelling headphones work" --minutes 8   # script, then STOPS for review
+    $EDITOR reels/<date>-<slug>/script.json
+    python -m reelforge long estimate                                                 # what the paid steps will use
+    python -m reelforge long continue                                                 # voice -> images -> render -> check -> package
+
+Defaults run offline and free (stub LLM, voice and images). Images come from `files` (your pictures) or a provider you plug in
+with `REELFORGE_IMAGES=package.module:Class`; no image backend ships with this repository, and captions are an SRT file, not
+burnt in. Spending is capped per reel (`REELFORGE_LLM_BUDGET`, `REELFORGE_IMAGES_BUDGET`) and per day (GPU voice). Details,
+limits and the timeline contract: [docs/long-form.md](docs/long-form.md).
+
 ## Secrets
 
 Read when asked for, never at import. The CLI loads them once at start (`reelforge.secrets.load(".env")`). First source that
@@ -72,6 +90,8 @@ CRLF and BOM files are read correctly. A secret value is never printed, logged o
 | `RUNPOD_API_KEY` | RunPod key for the GPU voice |
 | `REELFORGE_GPU_DAILY_CAP` | daily GPU cap in USD, all reels together (default 3) |
 | `REELFORGE_LANGUAGE` | default reel language (`en` or `fr`) |
+| `REELFORGE_IMAGES` | long-form images: `stub` (default) / `files` / `package.module:Class` |
+| `REELFORGE_IMAGES_BUDGET` | long-form image cap per reel in USD (default 2; `0` forbids paid images) |
 
 `.env.example` lists every name; the docstring of `reelforge/config.py` documents the tuning variables.
 
@@ -150,13 +170,19 @@ language. Choose per reel with `--language`, or set `REELFORGE_LANGUAGE`.
     OMP_NUM_THREADS=2 python -m pytest -q -p no:cacheprovider --timeout=300
     (cd studio && npx tsc --noEmit)
 
-No test touches the network.
+No test touches the network. CI (`.github/workflows/ci.yml`) runs `ruff check`, the suite with `-m "not gpu and not network"`
+and the studio typecheck.
 
 ## Layout
 
     reelforge/     Python package (CLI, steps, GPU client, LLM client, text tools)
+    reelforge/longform/  long-form mode (script, voice per shot, images, ffmpeg render, check, package)
     studio/        Remotion project (composition, scenes, mascot)
     workers/voice/ RunPod worker source
     voice-reference/  reference voice (audio git-ignored)
     docs/          timeline contract, architecture, voice
     tests/         offline test suite
+
+## License
+
+MIT, see [LICENSE](LICENSE).

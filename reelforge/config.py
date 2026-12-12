@@ -21,6 +21,8 @@ Environment variables (all optional):
     REELFORGE_VOICE_TEMPERATURE / REELFORGE_VOICE_TOP_P    sampling settings of the cloned voice (default: the model's)
     REELFORGE_WHISPER_MODEL        faster-whisper model used for alignment (default small)
     REELFORGE_RENDER_CONCURRENCY   browser tabs used by the render (default 2)
+    REELFORGE_IMAGES               long-form images: stub (default) | files | package.module:Class (plug-in)
+    REELFORGE_IMAGES_BUDGET        long-form image spending cap per reel in USD (default 2; 0 forbids any spend; ``off``)
     REELFORGE_FFMPEG / REELFORGE_FFPROBE   binaries (default: found on the PATH)
 
 Nothing is read at import time except the package location; every setting is evaluated when asked for.
@@ -212,3 +214,32 @@ def render_concurrency() -> int:
     if n < 1:
         raise ConfigError(f"REELFORGE_RENDER_CONCURRENCY must be a positive integer, not {raw!r}")
     return n
+
+
+# --- long-form mode ---------------------------------------------------------------------------------------------------------
+LONGFORM_WIDTH = 1920
+LONGFORM_HEIGHT = 1080
+LONGFORM_FPS = 30
+DEFAULT_IMAGES_BUDGET_USD = 2.0
+
+
+def image_provider(value: str | None = None) -> str:
+    """Image provider of the long-form mode: ``stub`` (default, free placeholders), ``files`` (images you supply) or a plug-in
+    ``package.module:Class``. The given value, else REELFORGE_IMAGES, else ``stub``."""
+    return (value or os.environ.get("REELFORGE_IMAGES") or "").strip() or "stub"
+
+
+def images_budget() -> float | None:
+    """Image spending cap per reel in USD (REELFORGE_IMAGES_BUDGET, default 2; ``off`` removes the cap; 0 forbids any spend)."""
+    raw = (os.environ.get("REELFORGE_IMAGES_BUDGET") or "").strip().lower()
+    if not raw:
+        return DEFAULT_IMAGES_BUDGET_USD
+    if raw in ("off", "no", "none"):
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ConfigError(f"REELFORGE_IMAGES_BUDGET={raw!r}: a number of dollars (or 'off') is expected") from None
+    if not math.isfinite(value) or value < 0:
+        raise ConfigError(f"REELFORGE_IMAGES_BUDGET={raw!r}: a number of dollars >= 0 or 'off' is expected")
+    return value

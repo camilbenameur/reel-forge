@@ -31,6 +31,12 @@ Each step is idempotent and skips itself when its output is newer than its input
 `reelforge.<step>` exposing `run(reel, force=False)`, driven by `reelforge/__main__.py`. Step state is kept in the reel's
 state file and shown by `status`.
 
+## Long-form mode
+
+A second pipeline, `reelforge/longform/`, produces landscape videos of 2 to 30 minutes with the same building blocks and an ffmpeg
+renderer; see [long-form.md](long-form.md). Its `timeline.json` is a separate contract (`"format": "long-form"`), documented in
+[timeline-contract.md](timeline-contract.md#long-form-timeline).
+
 ## Gates and spending
 
 - `all` stops after `script`. `continue` revalidates the script fully before any spend.
