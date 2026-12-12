@@ -1,6 +1,6 @@
 """Long-form mode: script validation, voice per shot, images and their budget, timeline contract, render, check, package, CLI.
 
-Everything is offline: stub LLM fixtures, stub voice, stub images, a fake RunPod for the one GPU-voice test. The renders use
+Everything is offline: stub LLM fixtures, stub voice, stub images, a fake GPU transport for the one GPU-voice test. The renders use
 tiny videos (a few seconds at a few frames per second) so that ffmpeg stays fast.
 """
 
@@ -179,7 +179,7 @@ def test_voice_section_pause(root):
     assert gap == pytest.approx([lf_voice.PAUSE_SHOT_S, lf_voice.PAUSE_SECTION_S, lf_voice.TAIL_S], abs=1e-3)
 
 
-def test_voice_with_the_gpu_provider_on_a_fake_runpod(root, reference_voice, fake_voice, fake_whisper):
+def test_voice_with_the_gpu_provider_on_a_fake_transport(root, reference_voice, fake_voice, fake_whisper):
     script = edit(SMALL, lambda s: s["sections"][0].update(shots=s["sections"][0]["shots"][:1]))
     reel = tiny_reel(root, script)
     fake_whisper.texts = [lf_voice.spoken(sh["narration"], "en") for sh in lf_script.shots(script)]
