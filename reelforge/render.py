@@ -20,8 +20,13 @@ import sys
 import tempfile
 from pathlib import Path
 
+from typing import TYPE_CHECKING
+
 from . import config
 from .reel import Reel, ReelError
+
+if TYPE_CHECKING:
+    import numpy
 
 log = logging.getLogger("reelforge.render")
 
@@ -32,7 +37,7 @@ AV_MIN_FIX_S = 0.010            # below this lag the file is left alone
 BT709_BSF = "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"
 
 
-def _decode(path: Path, seconds: float, ffmpeg: str) -> "np.ndarray":
+def _decode(path: Path, seconds: float, ffmpeg: str) -> "numpy.ndarray":
     import numpy as np
     proc = subprocess.run([ffmpeg, "-v", "error", "-i", str(path), "-t", str(seconds), "-vn", "-ac", "1", "-ar", str(AV_RATE),
                            "-f", "f32le", "-"], capture_output=True)
