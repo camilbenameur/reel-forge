@@ -32,7 +32,7 @@ jobs:
           fi
           ffmpeg -version | head -1
       - name: Install
-        run: uv pip install --system -e '.[quality,test]' ruff
+        run: uv pip install --system -e '.[quality,llm,test]' ruff
       - name: Lint
         run: ruff check .
       - name: Tests (no GPU, no network)
