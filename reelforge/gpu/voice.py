@@ -20,11 +20,11 @@ from pathlib import Path
 from typing import Any
 
 from .. import costs
-from . import pricing
-from .client import GPUClient, GPUError, Result
+from . import registry
+from .base import GPUError, GPUProvider, Result
 
 MAX_BATCH_SEGMENTS = 12             # segments per job: ~12 x 15 s of FLAC audio fits well under the response limit
-MAX_BATCH_CHARS = 2000              # ALL segments counted: ~140 s of speech per job (~6 MB of base64 FLAC), under RunPod's
+MAX_BATCH_CHARS = 2000              # ALL segments counted: ~140 s of speech per job (~6 MB of base64 FLAC), under the provider's
                                     # response limit (~9 MB kept on the worker) even when takes run long
 # Segments generated in the same pass on the card (measured on 2026-11-18 on an RTX 4090: 4 takes of 10 s in 20 s of compute
 # instead of 67 s one by one). 6 fits on a 16 GB card (~1.8 GB per segment). In a batch, the seed of the first segment fixes
@@ -125,7 +125,7 @@ def split_jobs(segments: list[Segment]) -> list[list[Segment]]:
     """Split into jobs. Two constraints:
     - consecutive takes of the same text stay in the same job as much as possible (that is what gives the batch its gain);
     - the audio volume of a job stays bounded: MAX_BATCH_CHARS counts ALL segments (each take produces its own audio),
-      otherwise the response exceeds what RunPod accepts (14 MB for 8 takes of 40 s: result refused, job lost).
+      otherwise the response exceeds what the provider accepts (14 MB for 8 takes of 40 s: result refused, job lost).
     A group that is too big is cut into pieces that each fit the limit."""
     groups: list[list[Segment]] = []
     for s in segments:
@@ -152,13 +152,13 @@ class VoiceClient:
     MODEL = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
     DESIGN_MODEL = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
 
-    def __init__(self, client: GPUClient | None = None, *, function: str = "voice", design_function: str = "voice_design",
+    def __init__(self, client: GPUProvider | None = None, *, function: str = "voice", design_function: str = "voice_design",
                  reel_dir: Path | None = None, step: str = "voice", check_budget: bool = True):
         """`reel_dir`: where the per-reel costs.jsonl lives. `check_budget`: refuse to submit when the daily cap is reached
         (the check runs before any job is sent)."""
         if client is None:
             reel_ledger = costs.Ledger(Path(reel_dir) / "costs.jsonl") if reel_dir is not None else None
-            client = GPUClient(journal=costs.gpu_journal(reel_ledger, step))
+            client = registry.create(journal=costs.gpu_journal(reel_ledger, step))
         self.client = client
         self.function, self.design_function = function, design_function
         self.check_budget = check_budget
@@ -178,7 +178,7 @@ class VoiceClient:
                 d["max_new_tokens"] = int(max_tokens)
             requests.append(d)
         if self.check_budget:           # before any job is sent: the whole call must fit under the daily cap
-            costs.check_gpu_budget(pricing.plan_estimate(len(requests), len(segments)))
+            costs.check_gpu_budget(self.client.plan_estimate(len(requests), len(segments)))
         results = self.client.call_many(self.function, requests, timeout_s=timeout_s)
         takes: list[Take] = []
         for res in results:
@@ -192,7 +192,7 @@ class VoiceClient:
         """One invented-voice candidate per seed (at most 8 per call)."""
         picked = list(seeds or [0])[:MAX_DESIGN_SEEDS]
         if self.check_budget:
-            costs.check_gpu_budget(pricing.plan_estimate(1, len(picked)))
+            costs.check_gpu_budget(self.client.plan_estimate(1, len(picked)))
         res = self.client.call(self.design_function,
                                {"description": description, "text": text, "language": language,
                                 "seeds": picked, "format": format_}, timeout_s=timeout_s)

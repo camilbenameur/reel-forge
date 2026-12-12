@@ -1,4 +1,4 @@
-// Scene "chat-claude": AI chat interface ("What do you want to build?"): a message is typed, then the reply shows checked steps.
+// Scene "chat-assistant": AI chat interface ("What do you want to build?"): a message is typed, then the reply shows checked steps.
 import React from 'react';
 import { Easing, interpolate } from 'remotion';
 import { FONTS } from '../../core/theme';
@@ -58,7 +58,7 @@ const Row: React.FC<{ e: Step; s: Scene; t: number; tNext: number }> = ({ e, s, 
   );
 };
 
-const ChatClaude: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
+const ChatAssistant: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
   const s = useScene(ctx);
   const t0 = s.at(props.cue ?? 'enter', 0);
   const tType = s.at(props.cueMessage ?? 'message', t0 + 16);
@@ -173,8 +173,8 @@ const ChatClaude: SceneDefinition<Props>['Component'] = ({ props, ctx }) => {
   );
 };
 
-export const chatClaude: SceneDefinition<Props> = {
-  type: 'chat-claude',
+export const chatAssistant: SceneDefinition<Props> = {
+  type: 'chat-assistant',
   description:
     "AI chat interface (\"What do you want to build?\"): the message is typed and sent, then the reply unrolls steps that get checked (Script, Voice, Scenes). Use it to describe a request made to an assistant and what it produces.",
   exampleProps: {
@@ -189,5 +189,5 @@ export const chatClaude: SceneDefinition<Props> = {
     model: 'Pro',
   },
   cues: ['enter', 'message', 'send'],
-  Component: ChatClaude,
+  Component: ChatAssistant,
 };

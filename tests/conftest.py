@@ -1,6 +1,6 @@
-"""Common fixtures: fake RunPod and isolated environment (no network, no key or file of the machine)."""
+"""Common fixtures: fake GPU provider and isolated environment (no network, no key or file of the machine)."""
 
-pytest_plugins = ["reelforge.testing"]
+pytest_plugins = ["reelforge.testing", "reelforge.gpu.providers.runpod_fake"]
 
 import shutil
 from pathlib import Path

@@ -208,13 +208,13 @@ def test_claude_env_strips_prefixes(monkeypatch):
 
 
 def test_claude_env_keeps_no_secret_but_the_login_token(monkeypatch):
-    monkeypatch.setenv("RUNPOD_API_KEY", "rpa_xxxxxxxxxxxx")
+    monkeypatch.setenv("EXAMPLE_SERVICE_API_KEY", "rpa_xxxxxxxxxxxx")
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_xxxxxxxxxxxx")
     monkeypatch.setenv("MY_DB_PASSWORD", "hunter2hunter2")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token-value")
     monkeypatch.setenv("HOME_DIR_NOTE", "harmless")
     env = llm.claude_env()
-    assert not [k for k in env if k in ("RUNPOD_API_KEY", "GITHUB_TOKEN", "MY_DB_PASSWORD")]
+    assert not [k for k in env if k in ("EXAMPLE_SERVICE_API_KEY", "GITHUB_TOKEN", "MY_DB_PASSWORD")]
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "oauth-token-value" and env["HOME_DIR_NOTE"] == "harmless"
     assert "PATH" in env
 

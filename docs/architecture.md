@@ -58,14 +58,22 @@ Rendering uses fixed IPv4 ports (4310/4311) and `REELFORGE_RENDER_CONCURRENCY` b
 ## Secrets and configuration
 
 Settings are evaluated when asked for, never at import (`reelforge/config.py`). Secrets are loaded once at CLI start from the
-environment, the repository `.env`, `~/.config/reelforge/secrets.env`, then a legacy file; no value is ever printed, logged or
+environment, the repository `.env`, `~/.config/reelforge/secrets.env`; no value is ever printed, logged or
 written, and error messages redact them (`reelforge/secrets.py`).
+
+## GPU providers
+
+`reelforge/gpu/base.py` defines `GPUProvider`, the only thing the voice, long-form and CLI code talks to: `submit`, `wait`,
+`cancel`, `call`, `call_many`, `deploy`, `undeploy`, `balance`, `status_lines`, `estimate_cost`, `plan_estimate`.
+`reelforge/gpu/registry.py` maps `REELFORGE_GPU_PROVIDER` (default: the bundled adapter) to an adapter in `reelforge/gpu/providers/`,
+imported only when selected; an unknown name raises a fixable `GPUError` listing the available ones. The provider-specific code
+(URLs, headers, SDK, prices) stays in its adapter. To add a provider, see "Adding a provider" in the README (Providers).
 
 ## Costs
 
 Two append-only JSON-lines ledgers: the reel's `costs.jsonl` (per step) and the machine-wide
 `~/.config/reelforge/gpu-spend.jsonl` (`REELFORGE_GPU_LEDGER`), which carries the daily cap. GPU costs are estimates: compute
-time x card rate x the measured billing factor 1.9 (`reelforge/gpu/pricing.py`). The real bill is read with
+time x card rate x the provider's billing factor (1.9 measured for the bundled adapter; `GPUProvider.estimate_cost`). The real bill is read with
 `python -m reelforge gpu balance`.
 
 ## Tests

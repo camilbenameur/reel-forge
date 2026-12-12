@@ -1,4 +1,4 @@
-"""GPU client, voice client and management CLI, with no network: the fake RunPod of reelforge.testing."""
+"""RunPod adapter, voice client and management CLI, with no network: the fake RunPod of reelforge.gpu.providers.runpod_fake."""
 
 import base64
 import importlib.util
@@ -15,9 +15,12 @@ import soundfile as sf
 
 from reelforge import costs
 from reelforge.gpu import __main__ as gpu_cli
+from reelforge.gpu.providers import runpod as rp_mod
 from reelforge.gpu import voice as gv
-from reelforge.gpu.client import GPUClient, GPUError
-from reelforge.testing import KEY, FakeRunPod, client, fixed_voice_output, flac, voice_output
+from reelforge.gpu.base import GPUError
+from reelforge.gpu.providers.runpod import RunPodProvider
+from reelforge.gpu.providers.runpod_fake import KEY, FakeRunPod, client
+from reelforge.testing import fixed_voice_output, flac, voice_output
 
 
 def make(output=voice_output, **kw):
@@ -59,7 +62,7 @@ def test_app_override_and_environment(monkeypatch):
 
 def test_missing_key_is_a_fixable_error():
     with pytest.raises(GPUError, match="RUNPOD_API_KEY") as e:
-        GPUClient()
+        RunPodProvider()
     assert e.value.fixable
 
 
@@ -89,7 +92,7 @@ def test_submission_is_not_repeated_after_a_5xx_or_a_timeout():
         calls.append(1)
         raise TimeoutError("read timed out")
     with pytest.raises(GPUError, match="unreachable"):
-        GPUClient(KEY, opener=timed_out, sleep=lambda s: None).submit("voice", {})
+        RunPodProvider(KEY, opener=timed_out, sleep=lambda s: None).submit("voice", {})
     assert len(calls) == 1
 
 
@@ -100,14 +103,14 @@ def test_submission_is_repeated_when_the_connection_was_refused():
         calls.append(1)
         raise urllib.error.URLError(ConnectionRefusedError("refused"))
     with pytest.raises(GPUError, match="unreachable"):
-        GPUClient(KEY, opener=refused, sleep=lambda s: None).submit("voice", {})
+        RunPodProvider(KEY, opener=refused, sleep=lambda s: None).submit("voice", {})
     assert len(calls) == 5
 
 
 def test_request_errors_are_never_retried():
     def refuse(req, timeout=None):
         raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b"bad key"))
-    c = GPUClient(KEY, opener=refuse, sleep=lambda s: None)
+    c = RunPodProvider(KEY, opener=refuse, sleep=lambda s: None)
     calls = []
     c._open = lambda req, timeout=None: calls.append(1) or refuse(req)
     with pytest.raises(GPUError, match="HTTP 401") as e:
@@ -149,7 +152,7 @@ def test_errors_never_contain_the_key():
         raise urllib.error.HTTPError(req.full_url, 400, "x", {}, io.BytesIO(f"invalid token {KEY}".encode()))
     import os
     os.environ["RUNPOD_API_KEY"] = KEY
-    c = GPUClient(KEY, opener=leaky, sleep=lambda s: None)
+    c = RunPodProvider(KEY, opener=leaky, sleep=lambda s: None)
     with pytest.raises(GPUError) as e:
         c.call("voice", {})
     assert KEY not in str(e.value) and "rpa_" in str(e.value)
@@ -365,7 +368,7 @@ def test_reference_validation_and_fingerprint(tmp_path):
 def test_jobs_are_logged_per_reel_and_machine_wide_without_secrets(tmp_path, fake_voice):
     reel = tmp_path / "reels" / "2026-11-18-demo"
     ref = write_reference(tmp_path).ref
-    vc = gv.VoiceClient(reel_dir=reel, step="voice")           # real GPUClient, fake transport via the fixture
+    vc = gv.VoiceClient(reel_dir=reel, step="voice")           # real RunPodProvider, fake transport via the fixture
     vc.clone([gv.Segment("one two three four", seed=1)], ref)
     line = json.loads((reel / "costs.jsonl").read_text().splitlines()[0])
     assert line["type"] == "gpu" and line["step"] == "voice" and line["gpu"] == "NVIDIA RTX A4500" and line["cost_usd"] > 0
@@ -396,8 +399,8 @@ def test_daily_cap_counts_the_estimated_cost_of_the_whole_call(tmp_path, fake_vo
         gv.VoiceClient(reel_dir=tmp_path).design("d", "t")
     assert not fake_voice.jobs
     many = [gv.Segment("w", seed=i) for i in range(30)]                       # 3 jobs: the estimate grows with the call
-    from reelforge.gpu import pricing
-    assert pricing.plan_estimate(3, 30) > pricing.plan_estimate(1, 1) > 0 and pricing.plan_estimate(0) == 0
+    plan = RunPodProvider.plan_estimate
+    assert plan(3, 30) > plan(1, 1) > 0 and plan(0) == 0
     monkeypatch.setenv("REELFORGE_GPU_LEDGER", str(tmp_path / "other-ledger.jsonl"))
     costs.Ledger(costs.gpu_ledger_path()).add(step="x", type_="gpu", cost_usd=2.80)    # one small call fits, a big one not
     gv.VoiceClient(reel_dir=tmp_path).clone([gv.Segment("a")], ref)
@@ -409,12 +412,12 @@ def test_daily_cap_counts_the_estimated_cost_of_the_whole_call(tmp_path, fake_vo
 
 def test_cli_deploy_and_stop_use_rp_flash_from_the_worker_dir(monkeypatch):
     calls = []
-    monkeypatch.setattr(gpu_cli, "_rp", lambda: "/bin/rp")
-    monkeypatch.setattr(gpu_cli.subprocess, "call", lambda cmd, cwd=None: calls.append((cmd, cwd)) or 0)
+    monkeypatch.setattr(rp_mod, "_rp", lambda: "/bin/rp")
+    monkeypatch.setattr(rp_mod.subprocess, "call", lambda cmd, cwd=None: calls.append((cmd, cwd)) or 0)
     assert gpu_cli.main(["deploy"]) == 0 and gpu_cli.main(["stop"]) == 0
-    assert calls[0] == (["/bin/rp", "flash", "deploy", "--python-version", "3.12", "--exclude", "sox"], gpu_cli.WORKER_DIR)
-    assert calls[1] == (["/bin/rp", "flash", "undeploy", "--app", "reelforge-voice"], gpu_cli.WORKER_DIR)
-    assert gpu_cli.WORKER_DIR.name == "voice" and (gpu_cli.WORKER_DIR / "app.py").exists()
+    assert calls[0] == (["/bin/rp", "flash", "deploy", "--python-version", "3.12", "--exclude", "sox"], rp_mod.WORKER_DIR)
+    assert calls[1] == (["/bin/rp", "flash", "undeploy", "--app", "reelforge-voice"], rp_mod.WORKER_DIR)
+    assert rp_mod.WORKER_DIR.name == "voice" and (rp_mod.WORKER_DIR / "app.py").exists()
 
 
 def test_cli_balance_and_status_use_graphql(monkeypatch, capsys):
@@ -429,7 +432,7 @@ def test_cli_balance_and_status_use_graphql(monkeypatch, capsys):
                     "endpoints": [{"id": "e", "name": "reelforge-voice", "workersMin": 0, "workersMax": 2,
                                    "idleTimeout": 90, "gpuIds": "A4000"}]}})
         return _Ctx(data)
-    monkeypatch.setattr(gpu_cli.urllib.request, "urlopen", opener)
+    monkeypatch.setattr(rp_mod.urllib.request, "urlopen", opener)
     assert gpu_cli.main(["balance"]) == 0
     assert capsys.readouterr().out.strip() in ("12.35 USD", "12.34 USD")
     assert gpu_cli.main(["status"]) == 0
@@ -456,7 +459,7 @@ def test_cli_graphql_error_redacts_the_key(monkeypatch):
 
     def boom(req, timeout=None):
         raise OSError(f"proxy said {KEY}")
-    monkeypatch.setattr(gpu_cli.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(rp_mod.urllib.request, "urlopen", boom)
     with pytest.raises(SystemExit) as e:
         gpu_cli.main(["balance"])
     assert KEY not in str(e.value) and "rpa_" in str(e.value)
@@ -511,7 +514,7 @@ def worker():
     stub.App, stub.Model, stub.local_entrypoint = App, Model, lambda fn: fn
     sys.modules["runpod"] = stub
     try:
-        spec = importlib.util.spec_from_file_location("voice_worker", gpu_cli.WORKER_DIR / "app.py")
+        spec = importlib.util.spec_from_file_location("voice_worker", rp_mod.WORKER_DIR / "app.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         yield mod
@@ -520,11 +523,11 @@ def worker():
 
 
 def test_worker_app_name_matches_the_client(worker):
-    from reelforge.gpu.client import APPS
+    from reelforge.gpu.providers.runpod import APPS
     assert worker.app.name == APPS["voice"] == APPS["voice_design"]
     assert worker.voice.__name__ == "voice" and worker.voice_design.__name__ == "voice_design"
     assert "NVIDIA RTX A4000" in worker.GPU_VOICE and not any("MIG" in g or "PRO 6000" in g for g in worker.GPU_VOICE)
-    assert worker.SCALING == {"scaler_type": "QUEUE_DELAY", "scaler_value": 60} and worker.EXCLUDED_FROM_DEPLOYMENT == gpu_cli.EXCLUDED
+    assert worker.SCALING == {"scaler_type": "QUEUE_DELAY", "scaler_value": 60} and worker.EXCLUDED_FROM_DEPLOYMENT == rp_mod.EXCLUDED
 
 
 def test_worker_token_cap_is_proportional_to_text_and_bounded(worker):

@@ -12,7 +12,7 @@ Shared files: `kit.tsx` (frame, cards, badges, icons, cursor, click ripple, numb
 | `step-grid` | grid of 2 to 6 cards that light up one by one | `title`, `cards[]` (`title`, `number?`, `cue?`), `cue?` |
 | `app-window` | application window or terminal, lines typed out | `title`, `variant?` (`light`, `terminal`), `lines[]` (`text`, `cue?`, `tone?` `normal`/`accent`/`ok`/`muted`, `prefix?`), `prompt?`, `badge?`, `cue?` |
 | `phone` | tilted phone | `screen` (`reel`, `chat`, `notification`), `tilt?`; reel: `caption`, `keyword?`, `author`, `views?`, `likes?`; chat: `contact`, `messages[]` (`from` `me`/`them`, `text`, `cue?`); notification: `time?`, `date?`, `notifications[]` (`app`, `title`, `text`, `time?`, `cue?`) |
-| `chat-claude` | AI chat ("What do you want to build?"), typed message then checked steps | `title`, `message`, `intro?`, `steps[]` (`text`, `detail?`, `cue?`), `model?`, `cue?`, `cueMessage?`, `cueSend?` |
+| `chat-assistant` | AI chat ("What do you want to build?"), typed message then checked steps | `title`, `message`, `intro?`, `steps[]` (`text`, `detail?`, `cue?`), `model?`, `cue?`, `cueMessage?`, `cueSend?` |
 | `checklist` | title, 0/N counter, boxes checked on their word | `title`, `items[]` (`text`, `cue?`, `struck?`), `cue?` |
 | `stop-stamp` | item + stamp that slams down with a shake | `item` (`title`, `subtitle?`, `icon?` `camera`/`document`/`bell`/`dollar`), `stamp` (`STOP`, `ERROR`, `NO`...), `cue?`, `cueStamp?` |
 | `big-number` | giant counting number | `value`, `start?`, `decimals?`, `prefix?`, `suffix?`, `caption`, `arrow?` (`up`, `down`, `none`), `countDuration?` (s), `teaser?` (text shown dimmed before the cue, default `?`), `cue?`, `cueCaption?` |

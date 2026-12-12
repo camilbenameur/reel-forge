@@ -2,7 +2,7 @@
 import type { SceneDefinition } from '../contract';
 import { appWindow } from './app-window';
 import { bigNumber } from './big-number';
-import { chatClaude } from './chat-claude';
+import { chatAssistant } from './chat-assistant';
 import { checklist } from './checklist';
 import { commentCta } from './comment-cta';
 import { cursorClick } from './cursor-click';
@@ -22,7 +22,7 @@ export const SCENES_A: SceneDefinition[] = [
   stepGrid,
   appWindow,
   phone,
-  chatClaude,
+  chatAssistant,
   checklist,
   stopStamp,
   bigNumber,

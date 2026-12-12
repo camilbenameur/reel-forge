@@ -1,4 +1,6 @@
-"""HTTP client for the serverless GPU functions (RunPod app "reelforge-voice", deployed by `python -m reelforge.gpu deploy`).
+"""RunPod serverless adapter (provider name ``runpod``): HTTP client, deployment, balance and prices.
+
+The functions are the RunPod app "reelforge-voice", deployed by `python -m reelforge.gpu deploy`.
 
 Standard library only: the pipeline needs neither the RunPod SDK nor torch. The SDK is only used to deploy (workers/).
 
@@ -24,14 +26,22 @@ from __future__ import annotations
 import json
 import os
 import socket
+import shutil
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
-from ..secrets import redact
+from ... import costs, secrets
+from ..base import GPUError, Journal, Result
 
+ROOT = Path(__file__).resolve().parents[3]
+WORKER_DIR = ROOT / "workers" / "voice"
+EXCLUDED = ["sox"]          # package without a Linux wheel, see EXCLUDED_FROM_DEPLOYMENT in workers/voice/app.py
+GRAPHQL_URL = "https://api.runpod.io/graphql"
 DEFAULT_BASE = "https://api.runpod.ai/v2"
 DEFAULT_ENV = "default"
 # RunPod application of each function. REELFORGE_GPU_APP_<FUNCTION> overrides one (trials on a copy).
@@ -41,45 +51,31 @@ TRANSIENT = {408, 425, 429, 500, 502, 503, 504}
 HTTP_ATTEMPTS = 5
 
 
-class GPUError(RuntimeError):
-    """A GPU call failed. `fixable`: the request is wrong (retrying is pointless); `job`: the RunPod job id."""
+class RunPodProvider:
+    name = "runpod"
+    ENV_PREFIXES = ("RUNPOD_",)
 
-    def __init__(self, message: str, *, fixable: bool = False, job: str | None = None, status: int | None = None):
-        super().__init__(redact(message))
-        self.fixable, self.job, self.status = fixable, job, status
-
-
-@dataclass
-class Result:
-    """Output of a GPU function and what RunPod says about it (waiting time, billed compute time)."""
-
-    output: dict[str, Any]
-    job: str
-    queue_s: float                # queue + cold start (delayTime)
-    compute_s: float              # execution of the function (executionTime)
-    total_s: float                # measured client side, upload and download included
-    function: str = ""
-    extra: dict[str, Any] = field(default_factory=dict)
-
-
-Journal = Callable[[str, Result], None]
-
-
-class GPUClient:
     def __init__(self, key: str | None = None, *, apps: dict[str, str] | None = None, environment: str | None = None,
                  base: str | None = None, opener: Callable[..., Any] = urllib.request.urlopen,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
                  journal: Journal | None = None):
         self._key = (key or os.environ.get("RUNPOD_API_KEY") or "").strip()
-        if not self._key:
-            raise GPUError("RUNPOD_API_KEY is missing: put it in ~/.config/reelforge/secrets.env (mode 600) "
-                           "or in the repository .env", fixable=True)
+        problem = None if self._key else self.credentials_problem()
+        if problem:
+            raise GPUError(problem, fixable=True)
         self.apps = {**APPS, **(apps or {})}
         self.environment = environment or os.environ.get("REELFORGE_GPU_ENV") or DEFAULT_ENV
         self.base = (base or os.environ.get("RUNPOD_ENDPOINT_BASE_URL") or DEFAULT_BASE).rstrip("/")
         self._open, self._sleep, self._clock = opener, sleep, clock
         self._journal = journal
         self._settled: set[str] = set()       # jobs that ended or were cancelled: journaled once, cancelled once
+
+    @staticmethod
+    def credentials_problem() -> str | None:
+        if (os.environ.get("RUNPOD_API_KEY") or "").strip():
+            return None
+        return ("RUNPOD_API_KEY is missing: put it in ~/.config/reelforge/secrets.env (mode 600) "
+                "or in the repository .env")
 
     # --- HTTP -------------------------------------------------------------------------------------------------------------
 
@@ -123,6 +119,50 @@ class GPUClient:
                 self._sleep(min(30.0, 1.5 * 2 ** attempt))
         assert last is not None
         raise last
+
+    # --- management (RunPod SDK `rp` command and GraphQL API) ---------------------------------------------------------------
+
+    @staticmethod
+    def deploy() -> int:
+        print(f"-> deploying {APPS['voice']} ({WORKER_DIR})")
+        cmd = [_rp(), "flash", "deploy", "--python-version", "3.12"]
+        if EXCLUDED:
+            cmd += ["--exclude", ",".join(EXCLUDED)]
+        return subprocess.call(cmd, cwd=WORKER_DIR)
+
+    @staticmethod
+    def undeploy() -> int:
+        print(f"-> removing {APPS['voice']}")
+        return subprocess.call([_rp(), "flash", "undeploy", "--app", APPS["voice"]], cwd=WORKER_DIR)
+
+    def balance(self) -> float:
+        return float(_graphql("query { myself { clientBalance } }")["myself"]["clientBalance"])
+
+    def status_lines(self) -> list[str]:
+        d = _graphql("query { myself { clientBalance currentSpendPerHr endpoints { id name workersMin workersMax "
+                     "idleTimeout gpuIds } pods { id name desiredStatus costPerHr } } }")["myself"]
+        lines = [f"balance: {d['clientBalance']:.2f} USD   current spend: {d['currentSpendPerHr']:.3f} USD/h",
+                 f"estimated GPU spend today: {costs.gpu_spend_today():.3f} USD (cap {costs.daily_cap():.2f} USD)"]
+        for e in d.get("endpoints") or []:
+            lines.append(f"  endpoint {e['name']:<40} workers {e['workersMin']}..{e['workersMax']}  "
+                         f"idle {e['idleTimeout']} s  {e['gpuIds']}")
+        pods = d.get("pods") or []
+        for p in pods:
+            lines.append(f"  WARNING pod {p['name']} ({p['id']}) {p['desiredStatus']} at {p['costPerHr']} USD/h: delete it "
+                         "if it was forgotten")
+        if d["currentSpendPerHr"] and d["currentSpendPerHr"] > 0 and not pods:
+            lines.append("  serverless workers are running right now (they stop by themselves after the idle timeout)")
+        return lines
+
+    # --- cost ---------------------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def estimate_cost(gpu: str, compute_s: float) -> float:
+        return estimate(gpu, compute_s)
+
+    @staticmethod
+    def plan_estimate(jobs: int, segments: int = 0, gpu: str = "?") -> float:
+        return plan_estimate(jobs, segments, gpu)
 
     # --- jobs -------------------------------------------------------------------------------------------------------------
 
@@ -218,3 +258,81 @@ class GPUClient:
             for j in jobs:
                 self._abandon(function, j, t0)
             raise
+
+
+# --- helpers of the management commands --------------------------------------------------------------------------------
+
+def _rp() -> str:
+    for candidate in (shutil.which("rp"), str(Path(sys.executable).with_name("rp"))):
+        if candidate and Path(candidate).exists():
+            return candidate
+    raise SystemExit("`rp` command not found: install the RunPod SDK in this venv (pip install 'runpod>=2.3', "
+                     "or pip install -e '.[deploy]')")
+
+
+def _graphql(query: str) -> dict:
+    key = os.environ.get("RUNPOD_API_KEY") or ""
+    if not key:
+        raise SystemExit("RUNPOD_API_KEY is missing (~/.config/reelforge/secrets.env)")
+    req = urllib.request.Request(GRAPHQL_URL, data=json.dumps({"query": query}).encode(),
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())["data"]
+    except Exception as exc:
+        raise SystemExit(secrets.redact(f"RunPod API unreachable: {exc}")) from None
+
+
+# --- prices ----------------------------------------------------------------------------------------------------------------
+
+# RunPod serverless prices (flex, per second) by card, read with `rp catalog --serverless` on 2026-11-18. Used to estimate the
+# cost of a job from its execution time: it is an estimate, the real bill is read on the account balance
+# (`python -m reelforge.gpu balance`). Cold starts are billed too, until the worker is ready; they are not part of
+# executionTime, hence the billing factor below.
+SURVEY_DATE = "2026-11-18"
+DOLLARS_PER_HOUR = {
+    "NVIDIA RTX A4000": 0.58, "NVIDIA RTX A4500": 0.58, "NVIDIA RTX 4000 Ada Generation": 0.58,
+    "NVIDIA RTX 2000 Ada Generation": 0.58,
+    "NVIDIA RTX A5000": 0.75, "NVIDIA GeForce RTX 3090": 0.75, "NVIDIA L4": 0.75,
+    "NVIDIA GeForce RTX 4090": 1.34,
+    "NVIDIA A40": 1.22, "NVIDIA RTX A6000": 1.22,
+    "NVIDIA L40S": 1.89, "NVIDIA L40": 1.89, "NVIDIA RTX 6000 Ada Generation": 1.89,
+}
+DEFAULT_RATE = 1.34          # unknown card: the 4090 rate, so a small card is never under-estimated
+# Real bill / job compute time, measured on 2026-11-18 on the account balance: 2.05 USD debited for 1.07 USD of logged
+# compute. The gap comes from cold starts (1.5 to 2.5 min billed per worker) and from the 90 s of idle time billed after each
+# job. The daily cap relies on this estimate: it must be cautious, not optimistic.
+BILLING_FACTOR = 1.9
+
+
+def dollars_per_hour(gpu: str) -> float:
+    name = (gpu or "").strip().lower()
+    if name and name != "?":
+        for card, rate in DOLLARS_PER_HOUR.items():
+            if card.lower() in name or (len(name) >= 8 and name in card.lower()):
+                return rate
+    return DEFAULT_RATE
+
+
+def estimate(gpu: str, compute_s: float, factor: float = BILLING_FACTOR) -> float:
+    """Estimated cost of a job in USD, cold starts and billed idle time included (measured factor)."""
+    return round(dollars_per_hour(gpu) * compute_s / 3600.0 * factor, 5)
+
+
+# Planning figures used to refuse a call BEFORE it is submitted (the daily cap must hold for the whole call, not only for what
+# is already spent). Each worker bills a cold start and idle time on top of the compute; the app runs 2 workers at most.
+COLD_START_S = 150.0
+IDLE_S = 90.0
+MAX_WORKERS = 2
+COMPUTE_S_PER_SEGMENT = 8.0          # measured: ~5 s per 10 s take on a 4090, rounded up
+COMPUTE_S_PER_JOB = 10.0             # model warm-up inside a job
+
+
+def plan_estimate(jobs: int, segments: int = 0, gpu: str = "?") -> float:
+    """Conservative cost in USD of `jobs` jobs carrying `segments` segments in all: one cold start plus idle time per worker
+    that may start, plus the compute. Unknown card: the most expensive default rate."""
+    if jobs <= 0:
+        return 0.0
+    workers = min(jobs, MAX_WORKERS)
+    seconds = workers * (COLD_START_S + IDLE_S) + jobs * COMPUTE_S_PER_JOB + max(segments, jobs) * COMPUTE_S_PER_SEGMENT
+    return round(dollars_per_hour(gpu) * seconds / 3600.0, 5)

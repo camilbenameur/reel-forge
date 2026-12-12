@@ -4,9 +4,9 @@ Two ledgers:
 - the reel's own ledger, ``<reel dir>/costs.jsonl``: what that reel cost, step by step;
 - the machine-wide GPU ledger, ``~/.config/reelforge/gpu-spend.jsonl`` (or ``REELFORGE_GPU_LEDGER``), which carries the DAILY
   CAP (``REELFORGE_GPU_DAILY_CAP``, 3 USD by default): beyond it, no GPU job is submitted that UTC day. The check is made BEFORE a call with a conservative estimate of the whole
-  call (gpu.pricing.plan_estimate), not only against what is already spent.
+  call (GPUProvider.plan_estimate), not only against what is already spent.
 
-GPU costs are estimates: job compute time times the card rate times the measured billing factor (see gpu/pricing.py).
+GPU costs are estimates: job compute time times the card rate times the provider billing factor (see the adapter in gpu/providers/).
 Nothing written here ever contains a secret.
 """
 
@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import secrets
-from .gpu.pricing import BILLING_FACTOR, estimate  # noqa: F401  (re-exported: the factor lives with the prices)
 
 DEFAULT_DAILY_CAP_USD = 3.0
 # USD per million tokens: input, output, cache read. An unknown model is counted at the most expensive rate.
@@ -112,13 +111,15 @@ def check_gpu_budget(estimate_usd: float = 0.0, ledger: Ledger | None = None) ->
 
 
 def gpu_journal(reel_ledger: Ledger | None = None, step: str = "?") -> Callable[[str, Any], None]:
-    """Callable for GPUClient(journal=...): every ended job (completed, failed, timed out, cancelled) is written to the machine
+    """Callable for the provider's `journal=` argument: every ended job (completed, failed, timed out, cancelled) is written to the machine
     ledger and the reel ledger."""
-    from .gpu import pricing
+    from .gpu import registry
+
+    provider = registry.provider_class()
 
     def record(function: str, res: Any) -> None:
         gpu = str(res.output.get("gpu") or "?")
-        cost = pricing.estimate(gpu, res.compute_s)
+        cost = provider.estimate_cost(gpu, res.compute_s)
         details = {"function": function, "job": res.job, "gpu": gpu, "compute_s": res.compute_s,
                    "queue_s": res.queue_s, "estimated": True}
         status = (getattr(res, "extra", None) or {}).get("status")

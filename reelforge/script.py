@@ -1,6 +1,6 @@
 """The script step: ``new`` writes brief.md, ``script`` asks the LLM for script.json and validates it.
 
-Validation is a JSON-schema check (a small built-in validator, no extra dependency) followed by business rules: estimated
+Validation is a JSON-schema check (a small built-in validator, no extra dependency) followed by domain rules: estimated
 duration, call to action, known scene types, cue words found in the beat text. The cue matching is shared with the timeline
 step through ``find_cue``: what validation accepts, the timeline finds.
 """
@@ -339,7 +339,7 @@ def load(reel: Reel) -> dict[str, Any]:
 
 
 def load_validated(reel: Reel) -> dict[str, Any]:
-    """Read script.json and replay ALL business rules: call before any spending (voice, GPU), because the script may have
+    """Read script.json and replay ALL domain rules: call before any spending (voice, GPU), because the script may have
     been edited by hand after the review. Raises ReelError listing the errors."""
     obj = load(reel)
     r = validate(obj, catalog_mod.load(), language=reel.state.get("language"))      # an unknown scene type is always an error
