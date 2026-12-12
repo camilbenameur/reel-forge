@@ -190,7 +190,7 @@
       ]
     },
     {
-      "type": "chat-claude",
+      "type": "chat-assistant",
       "description": "AI chat interface (\"What do you want to build?\"): the message is typed and sent, then the reply unrolls steps that get checked (Script, Voice, Scenes). Use it to describe a request made to an assistant and what it produces.",
       "exampleProps": {
         "title": "What do you want to build?",

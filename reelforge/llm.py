@@ -124,7 +124,7 @@ def _stripped(name: str, value: str) -> bool:
         return not value.strip()                 # empty variable: as if it did not exist
     if upper in KEPT:
         return False
-    # every other secret (RunPod key, other tokens loaded from .env) stays out of the child process too
+    # every other secret (GPU provider key, other tokens loaded from .env) stays out of the child process too
     return upper in STRIPPED or upper.startswith(STRIPPED_PREFIXES) or secrets.is_sensitive(name)
 
 

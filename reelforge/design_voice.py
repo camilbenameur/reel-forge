@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import audio, config, costs
-from .gpu.client import GPUError
+from .gpu.base import GPUError
 from .reel import ReelError
 
 log = logging.getLogger("reelforge.design_voice")

@@ -1,1 +1,1 @@
-"""GPU functions on RunPod serverless: HTTP client (standard library only), voice client, pricing, management CLI."""
+"""Serverless GPU functions: provider interface, registry, adapters (``providers/``), voice client, management CLI."""

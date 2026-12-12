@@ -1,7 +1,7 @@
 """Long-form script: ``new`` writes brief.md, ``script`` asks the LLM for script.json and validates it.
 
 A script is a list of sections, each a list of shots (narration + image prompt). Validation is the JSON-schema check of
-``schemas/longform-script.schema.json`` (same small validator as the short mode) followed by business rules: the narration
+``schemas/longform-script.schema.json`` (same small validator as the short mode) followed by domain rules: the narration
 is speakable (no markup, no stage direction), every shot fits one voice block, sources are declared, and the estimated
 duration is close to the one that was asked for. ``load_validated`` replays ALL of it and is called before any spending.
 """

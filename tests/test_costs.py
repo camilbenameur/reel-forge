@@ -4,8 +4,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from reelforge import costs
-from reelforge.gpu import pricing
-from reelforge.gpu.client import Result
+from reelforge.gpu.base import Result
+from reelforge.gpu.providers import runpod as pricing
 
 
 def test_ledger_append_read_total_and_truncated_line(tmp_path):
@@ -50,7 +50,7 @@ def test_default_ledger_lives_in_the_config_dir(isolated_env):
 
 
 def test_billing_factor_and_pricing():
-    assert pricing.BILLING_FACTOR == 1.9 and costs.BILLING_FACTOR == 1.9
+    assert pricing.BILLING_FACTOR == 1.9
     assert pricing.dollars_per_hour("NVIDIA RTX A4500") == 0.58
     assert pricing.dollars_per_hour("NVIDIA GeForce RTX 4090") == 1.34
     assert pricing.dollars_per_hour("?") == pricing.DEFAULT_RATE == pricing.dollars_per_hour("")

@@ -12,7 +12,7 @@ Files, all written next to each other:
 
 Get a reference with no person cloned:
 
-    python -m reelforge design-voice                 # needs RUNPOD_API_KEY and a deployed app (python -m reelforge gpu deploy)
+    python -m reelforge design-voice                 # needs the GPU provider credentials and a deployed app (python -m reelforge gpu deploy)
     python -m reelforge design-voice --force         # replace the reference (the old files go to previous/)
 
 `voice --provider gpu` fails with a clear message while `reference.wav` and `reference.txt` are missing.

@@ -4,8 +4,7 @@ Order (the first source that defines a variable wins; the process environment al
 
 1. the process environment;
 2. the repository ``.env`` file (git-ignored), passed explicitly by the caller;
-3. the shared user file ``~/.config/reelforge/secrets.env`` (mode 600), or the file named by ``REELFORGE_SECRETS``;
-4. the legacy file ``~/.config/usine/secrets.env`` (fallback for machines set up before the rename).
+3. the shared user file ``~/.config/reelforge/secrets.env`` (mode 600), or the file named by ``REELFORGE_SECRETS``.
 
 Nothing is loaded at import time: the CLI calls ``load(".env")`` once at startup.
 
@@ -21,8 +20,6 @@ from pathlib import Path
 
 _LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
 _SENSITIVE = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)", re.I)
-# Variables of the legacy file that were renamed: legacy name -> current name.
-LEGACY_NAMES = {"USINE_ANTHROPIC_API_KEY": "REELFORGE_ANTHROPIC_API_KEY"}
 
 
 def config_dir() -> Path:
@@ -35,11 +32,6 @@ def shared_file() -> Path:
     """The shared secrets file: ``REELFORGE_SECRETS`` if set, else ``<config dir>/secrets.env``."""
     override = os.environ.get("REELFORGE_SECRETS")
     return Path(override).expanduser() if override else config_dir() / "secrets.env"
-
-
-def legacy_file() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
-    return Path(base).expanduser() / "usine" / "secrets.env"
 
 
 def read_env_file(path: Path | str) -> dict[str, str]:
@@ -66,18 +58,16 @@ def read_env_file(path: Path | str) -> dict[str, str]:
 
 
 def load(*files: Path | str, shared: bool = True, environ: dict[str, str] | None = None) -> list[str]:
-    """Complete the environment from the given files, then the shared and legacy files.
+    """Complete the environment from the given files, then the shared file.
 
     Returns the NAMES that were added (never the values). An empty value never overrides anything."""
     env = os.environ if environ is None else environ
-    sources: list[tuple[Path, bool]] = [(Path(f), False) for f in files]
+    sources = [Path(f) for f in files]
     if shared:
-        sources += [(shared_file(), False), (legacy_file(), True)]
+        sources.append(shared_file())
     added: list[str] = []
-    for path, legacy in sources:
+    for path in sources:
         for name, value in read_env_file(path).items():
-            if legacy:
-                name = LEGACY_NAMES.get(name, name)
             if value and not env.get(name):
                 env[name] = value
                 added.append(name)

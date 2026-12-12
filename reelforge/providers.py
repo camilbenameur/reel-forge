@@ -10,7 +10,7 @@ several texts, takes of the same text side by side): a batch of 4 is about 3.5 t
 (``cap_reached``: no end token before the token cap) are flagged as defects and refused by the checks.
 
 Settings: REELFORGE_VOICE (gpu | stub), REELFORGE_VOICE_BATCH, REELFORGE_VOICE_TEMPERATURE, REELFORGE_VOICE_TOP_P,
-REELFORGE_GPU_DAILY_CAP. RUNPOD_API_KEY is loaded at CLI start by ``secrets.load``, never here.
+REELFORGE_GPU_DAILY_CAP. Provider credentials are loaded at CLI start by ``secrets.load``, never here.
 """
 
 from __future__ import annotations
@@ -24,7 +24,8 @@ from pathlib import Path
 import numpy as np
 
 from . import config, costs
-from .gpu.client import GPUError
+from .gpu import registry
+from .gpu.base import GPUError
 from .text import base
 
 log = logging.getLogger("reelforge.providers")
@@ -178,9 +179,13 @@ class GPUVoice(VoiceProvider):
 
     def probe(self) -> str:
         """No network call: the GPU function starts cold (1.5 to 2.5 minutes) at the first take."""
-        if not (os.environ.get("RUNPOD_API_KEY") or "").strip() and self._client is None:
-            raise ProviderError("RUNPOD_API_KEY is missing: put it in ~/.config/reelforge/secrets.env (mode 600) "
-                                "or in the repository .env")
+        if self._client is None:
+            try:
+                problem = registry.credentials_problem()
+            except GPUError as exc:
+                raise ProviderError(str(exc)) from exc
+            if problem:
+                raise ProviderError(problem)
         return "serverless GPU function (cold start: 1.5 to 2.5 minutes at the first take)"
 
     # --- client ---

@@ -13,7 +13,7 @@ Environment variables (all optional):
     CLAUDE_BIN                     path of the ``claude`` binary (``claude-code`` mode)
     REELFORGE_VOICE                gpu | stub (default stub)
     REELFORGE_GPU_DAILY_CAP        daily GPU spending cap in USD (default 3), see ``costs``
-    RUNPOD_API_KEY                 RunPod key: repository .env or ~/.config/reelforge/secrets.env
+    REELFORGE_GPU_PROVIDER         serverless GPU provider (default: bundled adapter; credentials: README, section Providers)
     REELFORGE_VOICE_SPLIT          continuous | beat (default: the provider's own: continuous for gpu, beat for stub)
     REELFORGE_VOICE_BLOCK_MAX      characters per voice block in continuous mode (default 600)
     REELFORGE_VOICE_TAKES          valid takes kept per block, best one retained (default 1; 3 or 4 on the GPU)
@@ -98,7 +98,7 @@ def paths() -> Paths:
 
 
 def init_env() -> list[str]:
-    """Complete the environment: process environment > repository .env > ~/.config/reelforge/secrets.env > legacy file.
+    """Complete the environment: process environment > repository .env > ~/.config/reelforge/secrets.env.
 
     Called explicitly at CLI start, never at import. Returns the NAMES that were added, never the values."""
     from . import secrets

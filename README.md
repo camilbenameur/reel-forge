@@ -77,7 +77,6 @@ defines a variable wins:
 1. the process environment
 2. the repository `.env` (git-ignored)
 3. `~/.config/reelforge/secrets.env` (mode 600), or the file named by `REELFORGE_SECRETS`
-4. `~/.config/usine/secrets.env` (legacy fallback)
 
 CRLF and BOM files are read correctly. A secret value is never printed, logged or written; errors redact it.
 
@@ -87,7 +86,7 @@ CRLF and BOM files are read correctly. A secret value is never printed, logged o
 | `REELFORGE_ANTHROPIC_API_KEY` | key for `api` mode |
 | `REELFORGE_LLM_BUDGET` | LLM cap per reel in USD (default 5; `0` forbids spending; `off` removes the cap) |
 | `REELFORGE_VOICE` | `stub` (default) / `gpu` |
-| `RUNPOD_API_KEY` | RunPod key for the GPU voice |
+| `REELFORGE_GPU_PROVIDER` | serverless GPU provider (default: the bundled adapter, see [Providers](#providers)) |
 | `REELFORGE_GPU_DAILY_CAP` | daily GPU cap in USD, all reels together (default 3) |
 | `REELFORGE_LANGUAGE` | default reel language (`en` or `fr`) |
 | `REELFORGE_IMAGES` | long-form images: `stub` (default) / `files` / `package.module:Class` |
@@ -97,15 +96,34 @@ CRLF and BOM files are read correctly. A secret value is never printed, logged o
 
 ## GPU voice
 
-The production voice is Qwen3-TTS (12Hz 1.7B Base, voice cloning) on RunPod serverless, one app `reelforge-voice`
-(`workers/voice/app.py`) with two functions: `voice` and `voice_design`. Details: [docs/voice.md](docs/voice.md).
+The production voice is Qwen3-TTS (12Hz 1.7B Base, voice cloning) on a serverless GPU provider, one app `reelforge-voice`
+(`workers/voice/app.py`) with two functions: `voice` and `voice_design`. Details: [docs/voice.md](docs/voice.md). The pipeline
+only talks to a provider-neutral interface; see [Providers](#providers).
 
-    python -m reelforge gpu deploy            # needs '.[deploy]' and RUNPOD_API_KEY; starts no GPU
+    python -m reelforge gpu deploy            # needs the provider's credentials and tooling; starts no GPU
     python -m reelforge design-voice          # invent the reference voice (no real person cloned)
     python -m reelforge voice --provider gpu
     python -m reelforge gpu status | balance | costs | stop
 
-Measured numbers (RunPod serverless, 2026-11-18):
+Measured numbers: see the table of the bundled adapter in [Providers](#providers).
+
+### Providers
+
+All GPU work goes through the `GPUProvider` interface (`reelforge/gpu/base.py`): submit a job, track it, cancel it, deploy and
+remove the worker, read the balance, estimate a cost. The provider is chosen by `REELFORGE_GPU_PROVIDER` (default `runpod`);
+an unknown name stops with the list of available providers.
+
+| Provider | Adapter | Credentials |
+|---|---|---|
+| `runpod` (default) | `reelforge/gpu/providers/runpod.py` | `RUNPOD_API_KEY` (environment, `.env` or `~/.config/reelforge/secrets.env`); `pip install -e '.[deploy]'` for `gpu deploy` |
+
+**RunPod adapter.** Serverless endpoints reached through the `flash` routes of `api.runpod.ai` (headers `X-Flash-App`,
+`X-Flash-Environment`, `X-Flash-Endpoint`), standard library only; deployment with the SDK `rp flash deploy`; balance and status
+through the GraphQL API; card prices in the adapter. The worker in `workers/voice/` is the code deployed there. Optional
+settings: `REELFORGE_GPU_ENV` (environment name), `REELFORGE_GPU_APP_<FUNCTION>` (app of one function, for trials on a copy),
+`RUNPOD_ENDPOINT_BASE_URL`.
+
+Measured numbers (RunPod adapter, serverless, 2026-11-18):
 
 | Measure | Value |
 |---|---|
@@ -113,6 +131,13 @@ Measured numbers (RunPod serverless, 2026-11-18):
 | Cold start | 1.5 to 2.5 minutes, billed |
 | Billing vs logged compute | about 1.9x (cold starts and idle time included) |
 | Cards used | 16 GB cards first (0.58 USD/h), then 24 GB (up to 1.34 USD/h for a 4090) |
+
+**Adding a provider.** Write a class with the methods of `GPUProvider` in `reelforge/gpu/providers/<name>.py` (the `call` and
+`call_many` helpers, the cancel-on-failure and journal-once guarantees are documented in `base.py`; the RunPod adapter is the
+reference), give it a `name`, a static `credentials_problem()` returning `None` or a fix-it message, and `estimate_cost` /
+`plan_estimate` so the daily cap keeps working. Register it in `reelforge/gpu/registry.py` (`register("<name>", "module:Class")`
+or an entry of the built-in table), then select it with `REELFORGE_GPU_PROVIDER=<name>`. Test it with HTTP doubles, never a real
+account: `reelforge/gpu/providers/runpod_fake.py` shows the pattern.
 | Scale | 0 to 2 workers; nothing runs and nothing is billed at rest |
 
 The client uses only the standard library, cancels jobs on timeout, polling failure or Ctrl-C, retries transient errors, and
@@ -175,10 +200,10 @@ and the studio typecheck.
 
 ## Layout
 
-    reelforge/     Python package (CLI, steps, GPU client, LLM client, text tools)
+    reelforge/     Python package (CLI, steps, GPU provider interface and adapters, LLM client, text tools)
     reelforge/longform/  long-form mode (script, voice per shot, images, ffmpeg render, check, package)
     studio/        Remotion project (composition, scenes, mascot)
-    workers/voice/ RunPod worker source
+    workers/voice/ worker source deployed on the GPU provider
     voice-reference/  reference voice (audio git-ignored)
     docs/          timeline contract, architecture, voice
     tests/         offline test suite
