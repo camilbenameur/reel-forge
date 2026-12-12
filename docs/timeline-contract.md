@@ -171,3 +171,26 @@ Nine shapes, Rhubarb Lip Sync vocabulary:
 ## Validation
 
 The `timeline` step must refuse a file that breaks these rules: unsorted lists, times outside the audio duration, invalid `captions[].words` indices, a scene `type` unknown to the catalog, a scene overflowing the duration, a first pose not at `t = 0`. Type checking of the studio side: `cd studio && npx tsc --noEmit`.
+
+## Long-form timeline
+
+The long-form mode (`python -m reelforge long`, see [long-form.md](long-form.md)) writes its own `timeline.json`, read by the
+ffmpeg renderer `reelforge/longform/render.py`. It is recognised by `"format": "long-form"` and is not read by the Remotion
+studio. The type is defined and validated in `reelforge/longform/timeline.py`. General rules above apply: seconds from the
+start, sorted lists, deterministic, unknown fields ignored.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `version` | `1` | Contract version. |
+| `format` | `'long-form'` | Selects this contract. |
+| `fps`, `width`, `height` | integers | Default 30, 1920, 1080 (smaller sizes for previews). |
+| `durationInFrames` | integer | End of the last shot in frames; must match the end of the last shot. |
+| `language` | `'en' \| 'fr'` | Narration language. |
+| `audio` | string | Voice file, relative to the reel folder (`voice.wav`). |
+| `title` | string | Video title. |
+| `sections` | `{id, title, start, end}[]` | One per script section; chapters come from them. |
+| `shots` | `Shot[]` | Contiguous: each starts where the previous one ended, the first at 0. |
+
+`Shot`: `id` (`shot-001`...), `section` (a section id), `start`, `end`, `speechEnd` (end of the spoken part, between `start` and
+`end`; the rest is the pause), `text` (narration, source of the subtitles), `image` (path relative to the reel folder),
+`zoom` (`[from, to]` scale over the shot, a slow push-in or pull-out).

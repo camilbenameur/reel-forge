@@ -1,0 +1,118 @@
+{
+  "format": "long-form",
+  "language": "en",
+  "title": "How noise-cancelling headphones silence a room",
+  "description": "A short, plain explanation of active noise cancellation: what the microphones hear, how the headphones answer with an opposite sound wave, and why steady noise disappears while voices do not.",
+  "tags": [
+    "headphones",
+    "noise cancelling",
+    "physics",
+    "sound",
+    "explainer"
+  ],
+  "visual_style": "Soft flat illustration with a muted blue and warm cream palette, clean shapes, gentle studio lighting.",
+  "sources": [
+    {
+      "id": "S1",
+      "title": "Introductory acoustics textbook, chapter on interference"
+    }
+  ],
+  "sections": [
+    {
+      "id": "hook",
+      "title": "A quiet that is not silence",
+      "shots": [
+        {
+          "narration": "Put on a pair of noise-cancelling headphones on a train, and the roar of the engine fades away. Nothing was blocked. Something was added.",
+          "image_prompt": "A traveller on a train seat wearing large headphones, calm expression, blurred window behind",
+          "sources": [
+            "S1"
+          ]
+        },
+        {
+          "narration": "By the end of this video you will know exactly what that added sound is, and why it works on a hum but not on a voice.",
+          "image_prompt": "A glowing question mark floating above a pair of over-ear headphones on a plain table"
+        }
+      ]
+    },
+    {
+      "id": "waves",
+      "title": "Sound is a wave",
+      "shots": [
+        {
+          "narration": "Sound is a wave of pressure moving through the air. Where the pressure rises, your eardrum is pushed in. Where it falls, it is pulled out.",
+          "image_prompt": "A smooth sine wave drawn across the air in front of a cartoon ear, crests and troughs clearly visible",
+          "sources": [
+            "S1"
+          ]
+        },
+        {
+          "narration": "Now imagine a second wave that is the exact mirror image of the first. Every push is met by a pull at the very same moment.",
+          "image_prompt": "Two sine waves, one blue and one orange, mirrored vertically above each other on a grid"
+        }
+      ]
+    },
+    {
+      "id": "cancel",
+      "title": "Waves that cancel",
+      "shots": [
+        {
+          "narration": "Add the two waves together and the crests fill the troughs. The pressure at your ear stays flat, and a flat pressure is silence.",
+          "image_prompt": "The two mirrored waves merging into a perfectly flat horizontal line, with a soft glow along the line",
+          "sources": [
+            "S1"
+          ]
+        },
+        {
+          "narration": "Physicists call this destructive interference. It is the same idea that makes ripples on a pond sometimes vanish where they cross.",
+          "image_prompt": "Two sets of circular ripples crossing on a still pond, a calm patch where they meet"
+        }
+      ]
+    },
+    {
+      "id": "hardware",
+      "title": "What is inside the ear cup",
+      "shots": [
+        {
+          "narration": "Tiny microphones on the outside of each ear cup listen to the world. A small chip works out the mirror wave in a fraction of a millisecond.",
+          "image_prompt": "Cutaway of a headphone ear cup showing a tiny microphone, a small chip and a speaker, labelled by simple icons",
+          "sources": [
+            "S1"
+          ]
+        },
+        {
+          "narration": "The speaker inside then plays that mirror wave, right next to your ear, timed so that it meets the real noise on the way in.",
+          "image_prompt": "An arrow of sound entering an ear cup and meeting a second arrow coming from the speaker, soft blue and orange"
+        }
+      ]
+    },
+    {
+      "id": "limits",
+      "title": "Why voices still get through",
+      "shots": [
+        {
+          "narration": "This only works when the noise is steady and predictable, like an engine or an air conditioner. The chip has time to compute the mirror.",
+          "image_prompt": "A long regular wave pattern coming from an engine silhouette, evenly spaced and calm"
+        },
+        {
+          "narration": "A sudden voice or a slammed door changes too fast. The mirror arrives late, so those sounds pass through, only a little quieter.",
+          "image_prompt": "A jagged irregular waveform with sharp spikes beside a smooth one, a small clock icon between them"
+        }
+      ]
+    },
+    {
+      "id": "takeaway",
+      "title": "What to remember",
+      "shots": [
+        {
+          "narration": "So noise cancelling is not a wall. It is a second sound, shaped to cancel the first. Steady hums disappear, sharp sounds mostly stay.",
+          "image_prompt": "A pair of headphones in the centre of a clean cream background, two small waves cancelling on each side"
+        },
+        {
+          "narration": "Next time the engine fades away, you will know that your headphones are quietly playing its opposite. Thanks for watching.",
+          "image_prompt": "A traveller smiling at a train window at sunset, headphones around the neck"
+        }
+      ]
+    }
+  ]
+}

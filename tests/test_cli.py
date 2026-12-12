@@ -1,6 +1,5 @@
 import json
 
-import pytest
 
 from reelforge import __main__ as cli
 

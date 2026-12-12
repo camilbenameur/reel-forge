@@ -9,7 +9,6 @@ all (stub voice), gets the neutral "generated voice" disclosure. Nothing here ev
 from __future__ import annotations
 
 import logging
-import subprocess
 
 from . import config, media
 from .reel import Reel, ReelError, write_text_atomic

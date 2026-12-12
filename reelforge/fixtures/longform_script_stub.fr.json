@@ -1,0 +1,118 @@
+{
+  "format": "long-form",
+  "language": "fr",
+  "title": "Comment un casque à réduction de bruit fait taire une pièce",
+  "description": "Une explication simple de la réduction de bruit active : ce que captent les microphones, comment le casque répond par une onde opposée, et pourquoi un bruit constant disparaît alors qu'une voix reste audible.",
+  "tags": [
+    "casque",
+    "réduction de bruit",
+    "physique",
+    "son",
+    "explication"
+  ],
+  "visual_style": "Illustration plate et douce, palette bleu atténué et crème chaud, formes nettes, éclairage de studio léger.",
+  "sources": [
+    {
+      "id": "S1",
+      "title": "Manuel d'acoustique, chapitre sur les interférences"
+    }
+  ],
+  "sections": [
+    {
+      "id": "accroche",
+      "title": "Un calme qui n'est pas du silence",
+      "shots": [
+        {
+          "narration": "Mettez un casque à réduction de bruit dans un train, et le grondement du moteur s'efface. Rien n'a été bloqué. Quelque chose a été ajouté.",
+          "image_prompt": "A traveller on a train seat wearing large headphones, calm expression, blurred window behind",
+          "sources": [
+            "S1"
+          ]
+        },
+        {
+          "narration": "À la fin de cette vidéo, vous saurez quel son est ajouté, et pourquoi cela marche sur un bourdonnement mais pas sur une voix.",
+          "image_prompt": "A glowing question mark floating above a pair of over-ear headphones on a plain table"
+        }
+      ]
+    },
+    {
+      "id": "ondes",
+      "title": "Le son est une onde",
+      "shots": [
+        {
+          "narration": "Le son est une onde de pression qui traverse l'air. Quand la pression monte, le tympan est poussé. Quand elle baisse, il est tiré.",
+          "image_prompt": "A smooth sine wave drawn across the air in front of a cartoon ear, crests and troughs clearly visible",
+          "sources": [
+            "S1"
+          ]
+        },
+        {
+          "narration": "Imaginez maintenant une seconde onde, image exacte de la première dans un miroir. Chaque poussée rencontre une traction au même instant.",
+          "image_prompt": "Two sine waves, one blue and one orange, mirrored vertically above each other on a grid"
+        }
+      ]
+    },
+    {
+      "id": "annulation",
+      "title": "Des ondes qui s'annulent",
+      "shots": [
+        {
+          "narration": "Additionnez les deux ondes et les crêtes comblent les creux. La pression à votre oreille reste plate, et une pression plate, c'est le silence.",
+          "image_prompt": "The two mirrored waves merging into a perfectly flat horizontal line, with a soft glow along the line",
+          "sources": [
+            "S1"
+          ]
+        },
+        {
+          "narration": "Les physiciens appellent cela une interférence destructive. C'est la même idée qui efface parfois les rides d'un étang là où elles se croisent.",
+          "image_prompt": "Two sets of circular ripples crossing on a still pond, a calm patch where they meet"
+        }
+      ]
+    },
+    {
+      "id": "materiel",
+      "title": "Ce qu'il y a dans l'écouteur",
+      "shots": [
+        {
+          "narration": "De minuscules microphones, à l'extérieur de chaque écouteur, écoutent le monde. Une petite puce calcule l'onde miroir en une fraction de milliseconde.",
+          "image_prompt": "Cutaway of a headphone ear cup showing a tiny microphone, a small chip and a speaker, labelled by simple icons",
+          "sources": [
+            "S1"
+          ]
+        },
+        {
+          "narration": "Le haut-parleur joue alors cette onde miroir, tout près de l'oreille, au bon moment pour qu'elle croise le vrai bruit à son arrivée.",
+          "image_prompt": "An arrow of sound entering an ear cup and meeting a second arrow coming from the speaker, soft blue and orange"
+        }
+      ]
+    },
+    {
+      "id": "limites",
+      "title": "Pourquoi les voix passent encore",
+      "shots": [
+        {
+          "narration": "Cela ne marche que si le bruit est régulier et prévisible, comme un moteur ou une climatisation. La puce a le temps de calculer le miroir.",
+          "image_prompt": "A long regular wave pattern coming from an engine silhouette, evenly spaced and calm"
+        },
+        {
+          "narration": "Une voix soudaine ou une porte qui claque change trop vite. Le miroir arrive en retard, alors ces sons passent, à peine atténués.",
+          "image_prompt": "A jagged irregular waveform with sharp spikes beside a smooth one, a small clock icon between them"
+        }
+      ]
+    },
+    {
+      "id": "conclusion",
+      "title": "À retenir",
+      "shots": [
+        {
+          "narration": "La réduction de bruit n'est donc pas un mur. C'est un second son, façonné pour annuler le premier. Les bourdonnements disparaissent, les sons secs restent.",
+          "image_prompt": "A pair of headphones in the centre of a clean cream background, two small waves cancelling on each side"
+        },
+        {
+          "narration": "La prochaine fois que le moteur s'efface, vous saurez que votre casque joue discrètement son contraire. Merci d'avoir regardé.",
+          "image_prompt": "A traveller smiling at a train window at sunset, headphones around the neck"
+        }
+      ]
+    }
+  ]
+}

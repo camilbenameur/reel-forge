@@ -319,7 +319,7 @@ def energy_pass(frames: list[str], rel: np.ndarray) -> list[str]:
     for shape, count in _runs(frames):
         a = len(out)
         r = rel[a:a + count]
-        mean, peak = float(r.mean()), float(r.max())
+        mean = float(r.mean())
         seg = [shape] * count
         if shape in "BCDEF" and mean >= LOUD_RELATIVE:
             wide = mean >= WIDE_RELATIVE
