@@ -86,9 +86,15 @@ def is_sensitive(name: str) -> bool:
 
 
 def redact(text: str, environ: dict[str, str] | None = None) -> str:
-    """Replace, in a text (error message, log line), every value of a sensitive variable by its masked form."""
+    """Replace, in a text (error message, log line), every value of a sensitive variable by its masked form.
+
+    The value without its surrounding whitespace is replaced too: an error message shows a trailing carriage return escaped,
+    so the raw value is not found in it."""
     env = os.environ if environ is None else environ
     for name, value in env.items():
-        if value and len(value) >= 8 and is_sensitive(name) and value in text:
-            text = text.replace(value, mask(value))
+        if not is_sensitive(name):
+            continue
+        for secret in (value, value.strip()):
+            if len(secret) >= 8:
+                text = text.replace(secret, mask(secret))
     return text

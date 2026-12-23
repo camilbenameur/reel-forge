@@ -67,4 +67,6 @@ def test_mask_and_redact_never_leak():
     env = {"EXAMPLE_SERVICE_API_KEY": key, "REELFORGE_ANTHROPIC_API_KEY": "sk-ant-zzzzzzzzzzzz", "MODE": "plain-value-visible"}
     out = secrets.redact(f"HTTP error with {key} and sk-ant-zzzzzzzzzzzz and plain-value-visible", env)
     assert key not in out and "sk-ant-zzzzzzzzzzzz" not in out and "plain-value-visible" in out
+    escaped = secrets.redact(f"Invalid header value {(key + chr(13)).encode()!r}", {"EXAMPLE_SERVICE_API_KEY": key + "\r"})
+    assert key not in escaped and "rpa_" in escaped
     assert secrets.is_sensitive("EXAMPLE_SERVICE_API_KEY") and not secrets.is_sensitive("REELFORGE_LLM")
