@@ -79,13 +79,15 @@ def validate(tl: Any) -> list[str]:
 
 def run(reel: Reel, force: bool = False) -> dict[str, Any]:
     out = reel.path("timeline.json")
-    inputs: tuple = (reel.path("script.json"), reel.path("voice", "takes.json"), reel.path("images", "manifest.json"), str(sorted(geometry(reel).items())))
+    inputs: tuple = (reel.path("script.json"), reel.path("voice", "takes.json"), reel.path("images", "manifest.json"),
+                     str(sorted(geometry(reel).items())))
     if reel.is_fresh(out, *inputs) and not force:
         return reel.read("timeline.json")
     tl = build(reel)
     errors = validate(tl)
     if errors:
         raise ReelError("timeline contract broken: " + " ; ".join(errors[:5]))
+    reel.invalidate(out)
     reel.write(tl, "timeline.json")
     reel.mark(out, *inputs)
     reel.update_state(timeline={"duration": round(tl["durationInFrames"] / tl["fps"], 2), "shots": len(tl["shots"])})

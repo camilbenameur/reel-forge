@@ -66,6 +66,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
             return previous
     script = script_mod.load_validated(reel)
     flat = script_mod.shots(script)
+    reel.invalidate(output)
     try:
         cache_path = reel.path("voice", "shots", "cache.json")
         cache = _load_cache(cache_path)

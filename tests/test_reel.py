@@ -93,3 +93,22 @@ def test_slugify_cuts_on_a_word_boundary():
     assert len(slug) <= 48
     assert r.slugify("x" * 60 + " tail") == "x" * 48          # no boundary to cut on: hard cut
     assert r.slugify("a" * 47 + " b") == "a" * 47              # exact boundary
+
+
+def test_invalidated_output_is_not_adopted_by_date(root):
+    reel = r.create("Interrupted")
+    src, out = reel.path("brief.md"), reel.path("render.mp4")
+    r.write_text_atomic(src, "brief")
+    reel.invalidate(out)
+    r.write_text_atomic(out, "half a video")
+    assert not reel.is_fresh(out, src)
+    reel.mark(out, src)
+    assert reel.is_fresh(out, src)
+
+
+def test_freshness_by_date_accepts_text_inputs(root):
+    reel = r.create("Text input")
+    src, out = reel.path("script.json"), reel.path("timeline.json")
+    r.write_text_atomic(src, "{}")
+    r.write_text_atomic(out, "{}")
+    assert reel.is_fresh(out, src, "geometry")

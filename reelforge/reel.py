@@ -115,7 +115,7 @@ def _newer_or_equal(output: Path, inputs: tuple[Path, ...]) -> bool:
     if not output.exists():
         return False
     t = output.stat().st_mtime
-    return all(i.stat().st_mtime <= t + 1e-6 for i in inputs if i.exists())
+    return all(i.stat().st_mtime <= t + 1e-6 for i in inputs if isinstance(i, Path) and i.exists())
 
 
 # --- the reel --------------------------------------------------------------------------------------------------------------
@@ -170,6 +170,13 @@ class Reel:
         """Record the fingerprint of the inputs that just produced ``output`` (call it after writing the output)."""
         fps = dict(self.state.get("fingerprints") or {})
         fps[self._key(output)] = fingerprint(*inputs)
+        self.update_state(fingerprints=fps)
+
+    def invalidate(self, output: Path) -> None:
+        """Forget what produced ``output`` (call it before rewriting the output): until the next ``mark`` it is not fresh, so
+        an interrupted or failed run is never taken for a finished one."""
+        fps = dict(self.state.get("fingerprints") or {})
+        fps[self._key(output)] = ""            # not removed: a missing fingerprint would be adopted by date
         self.update_state(fingerprints=fps)
 
     # --- state ---

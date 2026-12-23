@@ -209,6 +209,25 @@ def test_voice_takes_survive_a_run_with_another_provider(root, synth_calls, monk
     assert len(synth_calls) == 6
 
 
+def test_voice_failed_force_keeps_the_other_takes_and_is_resumed(root, synth_calls, monkeypatch):
+    reel = tiny_reel(root)
+    lf_voice.run(reel)
+    counting = providers.Stub.synthesize
+
+    def failing(self, text, attempt=0):
+        if len(synth_calls) == 4:
+            raise providers.ProviderError("network down")
+        return counting(self, text, attempt)
+
+    with monkeypatch.context() as m:
+        m.setattr(providers.Stub, "synthesize", failing)
+        with pytest.raises(ReelError, match="network down"):
+            lf_voice.run(reel, force=True)
+    assert not reel.is_fresh(reel.path("voice.wav"), reel.path("script.json"))
+    lf_voice.run(reel)
+    assert len(synth_calls) == 4 and reel.is_fresh(reel.path("voice.wav"), reel.path("script.json"))
+
+
 def test_voice_section_pause(root):
     reel = tiny_reel(root)
     shots = lf_voice.run(reel)["shots"]

@@ -361,7 +361,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
                 probed = True
 
         cache_path = reel.path("voice", "cache.json")
-        cache = read_json(cache_path, {}) if cache_path.exists() and not force else {}
+        cache = read_json(cache_path, {}) if cache_path.exists() else {}
 
         def record(j_: int, entry: dict) -> None:
             cache[f"block-{j_}"] = entry
@@ -376,7 +376,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
                          "file": reel.path("voice", f"block-{j:02d}.wav" if mode == "continuous" else f"beat-{group[0]:02d}.wav"),
                          "key": f"{fingerprint}|{spoken}"})
         # all takes leave together (one GPU call: a batch is much faster than takes one by one)
-        requests = _requests_to_prefetch(plan, cache, reel, multi, n_takes, rechoose)
+        reel.invalidate(output)
+        requests = _requests_to_prefetch(plan, {} if force else cache, reel, multi, n_takes, rechoose)
         if requests:
             probe()
             prov.prefetch(requests)
@@ -384,6 +385,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         beat_entries, blocks, pieces, t = [], [], [], 0.0
         for b in plan:
             j, group, texts, spoken, label, file, key = (b[k] for k in ("j", "group", "texts", "spoken", "label", "file", "key"))
+            if force and cache.pop(label, None):          # redone now; the blocks after it keep their takes if this run fails
+                write_json(cache_path, cache)
             entry = cache.get(label, {})
             summary = retained = None
             if multi:
