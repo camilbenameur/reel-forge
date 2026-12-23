@@ -488,7 +488,8 @@ def build(name: str, script: dict, words_json: dict, mouth_json: dict, audio_rel
         # then instead of leaving the centre empty ("Here is the method." with nothing on screen).
         start = d
         if "enter" in cues and cues["enter"] - d > ENTER_HOLD_S:
-            start = max(d, cues["enter"] - ENTER_LEAD_S)
+            # The first cue counts, not always "enter": a cue spoken before the scene starts would fall outside it.
+            start = max(d, min(cues.values()) - ENTER_LEAD_S)
         theme = beat.get("theme") or "paper"
         if theme != prev_theme and start == d and indices:
             # A hard theme cut lands on the first word of the beat (minus the lead), not in the pause before it.
