@@ -99,11 +99,11 @@ class RunPodProvider:
         return isinstance(reason, (ConnectionRefusedError, socket.gaierror))
 
     def _http(self, method: str, path: str, function: str, body: Any = None, timeout: float = 60.0, *,
-              safe_to_repeat: bool = True) -> dict[str, Any]:
+              safe_to_repeat: bool = True, attempts: int = HTTP_ATTEMPTS) -> dict[str, Any]:
         """`safe_to_repeat=False` (job submission): retry only when the job cannot have been created."""
         data = None if body is None else json.dumps(body).encode("utf-8")
         last: GPUError | None = None
-        for attempt in range(HTTP_ATTEMPTS):
+        for attempt in range(attempts):
             req = urllib.request.Request(f"{self.base}/flash/{path}", data=data, method=method,
                                          headers=self._headers(function))
             try:
@@ -120,7 +120,7 @@ class RunPodProvider:
                 last = GPUError(f"RunPod unreachable ({type(exc).__name__}: {exc})")
                 if not safe_to_repeat and not self._never_created(exc):
                     raise last from None
-            if attempt < HTTP_ATTEMPTS - 1:
+            if attempt < attempts - 1:
                 self._sleep(min(30.0, 1.5 * 2 ** attempt))
         assert last is not None
         raise last
@@ -206,13 +206,24 @@ class RunPodProvider:
         what is journaled, and a warning gives its id. No-op for a job that already ended or was already abandoned."""
         if job in self._settled:
             return
+        try:
+            last = self._http("GET", f"status/{job}", function, timeout=15.0, attempts=1)
+        except GPUError:
+            last = {}
+        if last.get("status") in FINAL:                 # it ended in the meantime: nothing to cancel, its real times are known
+            output = last.get("output")
+            self._record(function, job, last["status"], output if isinstance(output, dict) else {},
+                         round((last.get("delayTime") or 0) / 1000, 3), round((last.get("executionTime") or 0) / 1000, 3), start)
+            return
         cancelled = self.cancel(function, job)
         elapsed = round(max(0.0, self._clock() - start), 3)
         if not cancelled:
             status, elapsed = "CANCEL_FAILED", max(elapsed, EXECUTION_TIMEOUT_S)
             log.warning("%s: job %s could not be cancelled, it may still be running and billing: cancel it from the RunPod "
                         "console", function, job)
-        self._record(function, job, status, {"gpu": "?", "estimated_from_elapsed": True}, 0.0, elapsed, start)
+        # a job still in the queue has computed nothing: it can only have been billed a cold start
+        queue_s, compute_s = (elapsed, 0.0) if cancelled and last.get("status") == "IN_QUEUE" else (0.0, elapsed)
+        self._record(function, job, status, {"gpu": "?", "estimated_from_elapsed": True}, queue_s, compute_s, start)
 
     def wait(self, function: str, job: str, *, timeout_s: float = 1800.0, t0: float | None = None) -> Result:
         start = self._clock() if t0 is None else t0

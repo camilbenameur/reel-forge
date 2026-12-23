@@ -20,7 +20,7 @@ from reelforge.gpu.providers import runpod as rp_mod
 from reelforge.gpu import voice as gv
 from reelforge.gpu.base import GPUError
 from reelforge.gpu.providers.runpod import RunPodProvider
-from reelforge.gpu.providers.runpod_fake import KEY, FakeRunPod, client
+from reelforge.gpu.providers.runpod_fake import KEY, FakeRunPod, Response, client
 from reelforge.testing import fixed_voice_output, flac, voice_output
 
 
@@ -261,6 +261,36 @@ def test_call_many_journals_the_cancelled_siblings_once():
     by_job = {j: st for _, j, st, _, _ in journal.lines}
     assert by_job == {"job-0": "COMPLETED", "job-1": "COMPLETED", "job-2": "CANCELLED", "job-3": "CANCELLED"}
     assert len(journal.lines) == 4 and sorted(fake.cancelled) == ["job-2", "job-3"]
+
+
+def test_abandoned_jobs_still_in_queue_are_not_charged_as_compute():
+    fake = FakeRunPod(voice_output)
+    c = client(fake, journal=costs.gpu_journal(None, "voice"))
+    c._open = lambda req, timeout=None: (Response({"status": "IN_QUEUE"}) if "/status/" in req.full_url else fake(req, timeout))
+    with pytest.raises(GPUError, match="not finished"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c")])
+    assert fake.cancelled == ["job-0", "job-1", "job-2"]
+    assert [l["compute_s"] for l in costs.Ledger(costs.gpu_ledger_path()).lines()] == [0.0, 0.0, 0.0]
+    assert costs.gpu_spend_today() < 0.3             # 1800 s of waiting used to count 1.27 USD per job
+
+
+def test_abandoned_job_that_already_ended_is_journaled_with_its_real_times():
+    journal = Journal()
+
+    def sometimes(f, r):
+        return {"ok": False, "error": "boom"} if r["segments"][0]["text"] == "bad" else voice_output(f, r)
+    fake = FakeRunPod(sometimes)
+    c = client(fake, journal=journal)
+    submit = c.submit
+
+    def quick(function, request):
+        job = submit(function, request)
+        fake.jobs[job]["n"] = 10                     # already finished on the server at the first look
+        return job
+    c.submit = quick
+    with pytest.raises(GPUError, match="boom"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("bad", "ok")])
+    assert fake.cancelled == [] and journal.lines[1][1:4] == ("job-1", "COMPLETED", 4.2)
 
 
 def test_failed_cancellation_is_reported_and_charged_to_the_time_limit(caplog):
