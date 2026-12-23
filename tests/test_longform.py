@@ -121,6 +121,22 @@ def test_script_step_with_stub_llm(root):
     assert lf_script.run(reel) == obj                           # fresh: skipped
 
 
+def test_script_is_redone_for_another_language_or_length(root):
+    def ask(language, minutes):
+        return lf_script.new("Same topic", minutes, "same", language=language)
+
+    assert lf_script.run(ask("en", 8))["language"] == "en"
+    reel = ask("fr", 8)
+    with pytest.raises(ReelError, match="written in 'en'"):
+        lf_script.load_validated(reel)
+    assert lf_script.run(reel)["language"] == "fr"
+    before = reel.path("script.json").stat().st_mtime_ns
+    lf_script.run(ask("fr", 8))
+    assert reel.path("script.json").stat().st_mtime_ns == before
+    lf_script.run(ask("fr", 15))
+    assert reel.path("script.json").stat().st_mtime_ns > before
+
+
 def test_prompt_mentions_target_and_rules():
     system, user = lf_script.build_prompts("Brief text", "fr", 10)
     assert "about 10 minutes" in system and "1500 spoken words" in system and "French" in system

@@ -16,7 +16,7 @@ from typing import Any
 
 from .. import config
 from ..llm import LLM, LLMError
-from ..reel import Reel, ReelError, create, write_text_atomic
+from ..reel import Reel, ReelError, create, read_json, write_text_atomic
 from ..script import _check
 from ..text import base
 from . import MAX_MINUTES, MIN_MINUTES, MODE, parse_size
@@ -151,10 +151,19 @@ def build_prompts(brief: str, language: str, minutes: float, feedback: str = "")
     return system.strip(), user.strip()
 
 
+def _other_request(reel: Reel) -> bool:
+    """True if script.json was written for another language or target length than the ones the reel now asks for."""
+    made_for = (reel.state.get("script") or {}).get("target_minutes")         # absent from older reels: not compared
+    wanted = float(reel.state.get("target_minutes", 8))
+    written = read_json(reel.path("script.json"), {})
+    language = written.get("language") if isinstance(written, dict) else None
+    return language not in (None, reel.language) or made_for not in (None, wanted)
+
+
 def run(reel: Reel, force: bool = False) -> dict[str, Any]:
-    """Write script.json (skipped when it is fresh for brief.md, unless ``force``)."""
+    """Write script.json (skipped when it is fresh for brief.md, the language and the length, unless ``force``)."""
     out, brief = reel.path("script.json"), reel.path("brief.md")
-    if reel.is_fresh(out, brief) and not force:
+    if reel.is_fresh(out, brief) and not force and not _other_request(reel):
         log.info("script.json is up to date: skipped")
         return reel.read("script.json")
     if not brief.exists():
@@ -182,6 +191,7 @@ def run(reel: Reel, force: bool = False) -> dict[str, Any]:
     report = validate(obj)
     reel.update_state(script={"provider": config.llm_provider(), "words": report.word_count, "shots": report.shots,
                               "estimated_duration": round(report.estimated_duration, 1), "warnings": report.warnings,
+                              "target_minutes": minutes,
                               "duration_checked": config.llm_provider() != "stub"})
     return obj
 
@@ -197,6 +207,9 @@ def load(reel: Reel) -> dict[str, Any]:
 def load_validated(reel: Reel) -> dict[str, Any]:
     """Read script.json and replay all the rules: call before any spending, the script may have been edited by hand."""
     obj = load(reel)
+    if obj["language"] != reel.language:
+        raise ReelError(f"script.json is written in {obj['language']!r} but the reel asks for {reel.language!r}: run "
+                        f"`python -m reelforge long script {reel.name}`")
     checked = (reel.state.get("script") or {}).get("duration_checked", True)       # a stub fixture has its own length
     report = validate(obj, minutes=(float(reel.state.get("target_minutes") or 0) or None) if checked else None)
     if report.errors:
