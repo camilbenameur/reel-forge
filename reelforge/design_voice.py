@@ -11,6 +11,7 @@ built-in ones. Choice of the best candidate: the heuristic take score (no model 
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from datetime import datetime, timezone
@@ -32,6 +33,7 @@ DEFAULT_TEXT = ("Most people think making a short video is about the editing. It
                 "promise you make, and whether you keep it before the end.")
 _DESCRIPTION = re.compile(r"^\s*Description\s*:\s*(.+?)\s*$", re.I | re.M)
 _SEED = re.compile(r"^\s*Seed\s*:\s*(\d+)", re.I | re.M)
+_SHA256 = re.compile(r"^\s*SHA-256\s*:\s*([0-9a-f]{64})\s*$", re.I | re.M)
 Scorer = Callable[[Path, str], "float | None"]
 
 
@@ -47,6 +49,19 @@ def read_source(folder: Path) -> dict[str, str]:
     if m := _SEED.search(text):
         out["seed"] = m.group(1)
     return out
+
+
+def describes_reference(folder: Path) -> bool:
+    """True when reference.source describes the current reference.wav. The SHA-256 written by ``design-voice`` must match: a
+    recording put in place of the invented voice is not invented. A note without a SHA-256 is trusted as is."""
+    path = folder / "reference.source"
+    if not path.is_file():
+        return False
+    m = _SHA256.search(path.read_text(encoding="utf-8"))
+    wav = folder / "reference.wav"
+    if not m or not wav.is_file():
+        return True
+    return hashlib.sha256(wav.read_bytes()).hexdigest() == m.group(1).lower()
 
 
 def parse_seeds(raw: str | None) -> list[int]:
@@ -134,7 +149,8 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     archived = _archive_previous(folder, now)
     if archived:
         log.info("previous reference archived in %s", archived)
-    (folder / "reference.wav").write_bytes(best["file"].read_bytes())
+    excerpt = best["file"].read_bytes()
+    (folder / "reference.wav").write_bytes(excerpt)
     text_path.write_text(text + "\n", encoding="utf-8")
     from .gpu.voice import VoiceClient
     day = (now or (lambda: datetime.now(timezone.utc)))().date().isoformat()
@@ -143,6 +159,7 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
         f"Description: {description}\n"
         f"Seed: {best['seed']}\n"
         f"Date: {day}\n"
+        f"SHA-256: {hashlib.sha256(excerpt).hexdigest()}\n"
         f"Model: {getattr(client, 'DESIGN_MODEL', 'Qwen3-TTS-12Hz-1.7B-VoiceDesign')} "
         f"(reference then cloned by {VoiceClient.MODEL})\n"
         + (f"Score: {best['score']:.1f}/100\n" if best["score"] is not None else ""), encoding="utf-8")

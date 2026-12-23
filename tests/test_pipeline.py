@@ -175,6 +175,16 @@ def test_design_voice(root, fake_voice, tmp_path):
         design_voice.parse_seeds("a,b")
 
 
+def test_a_recording_put_in_place_of_an_invented_voice_is_not_invented(root, fake_voice):
+    folder = root / "voice-reference"
+    design_voice.run("a calm voice", None, "5")
+    assert package.reference_kind() == "invented" and voice.reference_warning()
+    (folder / "reference.wav").write_bytes(b"RIFFrecording of a person")      # reference.source is left behind
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
+    (folder / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    assert package.reference_kind() == "cloned"
+
+
 def test_design_voice_never_overwrites_a_reference_without_force(root, fake_voice):
     folder = root / "voice-reference"
     folder.mkdir()

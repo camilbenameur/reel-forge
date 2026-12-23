@@ -6,7 +6,8 @@ Files, all written next to each other:
 
 - `reference.wav`: the excerpt (1 to 60 s, mono).
 - `reference.txt`: the exact transcript of the excerpt.
-- `reference.source`: provenance of an INVENTED voice (description, seed, date, model). Written by `design-voice`.
+- `reference.source`: provenance of an INVENTED voice (description, seed, date, model, SHA-256 of the excerpt). Written by
+  `design-voice`; ignored once `reference.wav` is replaced by another recording.
 - `reference.consent`: only for a real person's voice: a short note saying who consented, when, and where the written consent
   is kept. Without it the caption says "generated voice" and never claims a consent.
 

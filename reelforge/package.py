@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 
 from . import config, media
+from .design_voice import describes_reference
 from .reel import Reel, ReelError, write_text_atomic
 from .script import load
 
@@ -44,12 +45,12 @@ Boxes to tick by hand by the person who publishes, after watching render.mp4. No
 
 def reference_kind() -> str:
     """Nature of the reference voice, from the files next to reference.wav:
-    "invented" (reference.source: a voice created by AI), "cloned" (reference.consent: the publisher recorded the consent of
-    the person) or "unknown" (no excerpt, or an excerpt with no provenance file: nothing is claimed about it)."""
+    "invented" (reference.source describes this excerpt: a voice created by AI), "cloned" (reference.consent: the publisher
+    recorded the consent of the person) or "unknown" (no excerpt, or an excerpt with no provenance file: nothing is claimed about it)."""
     folder = config.paths().voice_reference
     if not (folder / "reference.wav").is_file():
         return "unknown"
-    if (folder / "reference.source").is_file():
+    if describes_reference(folder):
         return "invented"
     if (folder / "reference.consent").is_file():
         return "cloned"
