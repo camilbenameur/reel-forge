@@ -55,8 +55,8 @@ class GPUProvider(Protocol):
     def wait(self, function: str, job: str, *, timeout_s: float = 1800.0, t0: float | None = None) -> Result:
         """Track the job until it ends; raise ``GPUError`` if it failed or timed out (after cancelling it)."""
 
-    def cancel(self, function: str, job: str) -> None:
-        """Stop a job; never raises."""
+    def cancel(self, function: str, job: str) -> bool:
+        """Stop a job; never raises. False if the platform did not confirm: the job may still be billing."""
 
     def call(self, function: str, request: dict[str, Any], *, timeout_s: float = 1800.0) -> Result:
         """``submit`` then ``wait``."""

@@ -263,7 +263,7 @@ def test_call_many_journals_the_cancelled_siblings_once():
     assert len(journal.lines) == 4 and sorted(fake.cancelled) == ["job-2", "job-3"]
 
 
-def test_polling_failure_cancels_the_job_and_journals_it():
+def test_failed_cancellation_is_reported_and_charged_to_the_time_limit(caplog):
     journal = Journal()
     fake = FakeRunPod(voice_output)
     c = client(fake, journal=journal)
@@ -271,8 +271,9 @@ def test_polling_failure_cancels_the_job_and_journals_it():
     fake.http_failures, fake.failure_code = 99, 503          # the network goes down while polling
     with pytest.raises(GPUError, match="HTTP 503") as e:
         c.wait("voice", job)
-    assert e.value.job is None and journal.lines[0][1:3] == ("job-0", "CANCELLED")
-    # (the cancel request itself failed too: it is best effort, the error raised is the polling one)
+    assert e.value.job is None and journal.lines[0][1:4] == ("job-0", "CANCEL_FAILED", 900.0)
+    # (the cancel request itself failed too: the error raised is the polling one, the job left running is named in the log)
+    assert "job-0 could not be cancelled" in caplog.text
     assert len(journal.lines) == 1
 
 

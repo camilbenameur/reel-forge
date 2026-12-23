@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import logging
 import os
 import socket
 import shutil
@@ -50,6 +51,9 @@ APPS = {"voice": "reelforge-voice", "voice_design": "reelforge-voice"}
 FINAL = {"COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"}
 TRANSIENT = {408, 425, 429, 500, 502, 503, 504}
 HTTP_ATTEMPTS = 5
+EXECUTION_TIMEOUT_S = 900.0        # execution_timeout_ms of the functions in workers/voice/app.py
+
+log = logging.getLogger("reelforge.gpu")
 
 
 class RunPodProvider:
@@ -177,11 +181,13 @@ class RunPodProvider:
             raise GPUError(f"RunPod returned no job id for {function}: {str(rep)[:300]}")
         return job
 
-    def cancel(self, function: str, job: str) -> None:
+    def cancel(self, function: str, job: str) -> bool:
+        """False if RunPod did not confirm: the job may still be running and billing."""
         try:
             self._http("POST", f"cancel/{job}", function, {}, timeout=30.0)
         except GPUError:
-            pass
+            return False
+        return True
 
     def _record(self, function: str, job: str, status: str, output: dict[str, Any], queue_s: float, compute_s: float,
                 start: float) -> Result:
@@ -196,11 +202,16 @@ class RunPodProvider:
 
     def _abandon(self, function: str, job: str, start: float, status: str = "CANCELLED") -> None:
         """Cancel a job that is still billing and journal a conservative estimate: the whole time since `start` at the
-        card rate (unknown card: the default rate). No-op for a job that already ended or was already abandoned."""
+        card rate (unknown card: the default rate). If the cancellation fails, the job may run to its time limit: that is
+        what is journaled, and a warning gives its id. No-op for a job that already ended or was already abandoned."""
         if job in self._settled:
             return
-        self.cancel(function, job)
+        cancelled = self.cancel(function, job)
         elapsed = round(max(0.0, self._clock() - start), 3)
+        if not cancelled:
+            status, elapsed = "CANCEL_FAILED", max(elapsed, EXECUTION_TIMEOUT_S)
+            log.warning("%s: job %s could not be cancelled, it may still be running and billing: cancel it from the RunPod "
+                        "console", function, job)
         self._record(function, job, status, {"gpu": "?", "estimated_from_elapsed": True}, 0.0, elapsed, start)
 
     def wait(self, function: str, job: str, *, timeout_s: float = 1800.0, t0: float | None = None) -> Result:
