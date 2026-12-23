@@ -1,6 +1,7 @@
 """RunPod adapter, voice client and management CLI, with no network: the fake RunPod of reelforge.gpu.providers.runpod_fake."""
 
 import base64
+import http.client
 import importlib.util
 import io
 import json
@@ -77,6 +78,36 @@ def test_polling_retries_5xx():
     job = c.submit("voice", {"segments": [{"text": "a"}]})
     fake.http_failures, fake.failure_code = 2, 503
     assert c.wait("voice", job).output["ok"]
+
+
+class Truncated:
+    """A response whose connection closes before the end of the body."""
+
+    def read(self, n=-1):
+        raise http.client.IncompleteRead(b"{", 100)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_truncated_status_response_is_read_again():
+    fake = FakeRunPod(voice_output)
+    c = client(fake)
+    job = c.submit("voice", {"segments": [{"text": "a"}]})
+    cut = [1]
+    c._open = lambda req, timeout=None: Truncated() if cut and cut.pop() else fake(req, timeout)
+    assert c.wait("voice", job).output["ok"] and fake.cancelled == []
+
+
+def test_truncated_submission_is_not_repeated():
+    calls = []
+    c = RunPodProvider(KEY, opener=lambda req, timeout=None: calls.append(1) or Truncated(), sleep=lambda s: None)
+    with pytest.raises(GPUError, match="IncompleteRead"):
+        c.submit("voice", {})
+    assert len(calls) == 1                           # the job may exist: a second POST could be billed twice
 
 
 def test_submission_is_not_repeated_after_a_5xx_or_a_timeout():

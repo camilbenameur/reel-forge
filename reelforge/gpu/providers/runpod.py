@@ -23,6 +23,7 @@ Guarantees:
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
@@ -111,7 +112,7 @@ class RunPodProvider:
                                 fixable=exc.code in (400, 401, 403, 404, 413, 422))
                 if exc.code not in TRANSIENT or (not safe_to_repeat and exc.code != 429):
                     raise last from None
-            except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, json.JSONDecodeError) as exc:
                 last = GPUError(f"RunPod unreachable ({type(exc).__name__}: {exc})")
                 if not safe_to_repeat and not self._never_created(exc):
                     raise last from None
