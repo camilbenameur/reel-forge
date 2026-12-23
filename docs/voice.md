@@ -10,7 +10,8 @@ The narration is made by Qwen3-TTS (Apache-2.0) running on a serverless GPU prov
 | `gpu` | production | Qwen3-TTS 12Hz 1.7B Base cloning of the reference voice |
 | `stub` | tests | deterministic beeps sized to the words; no reference voice, no network |
 
-Select with `REELFORGE_VOICE` or `voice --provider`. The default is `stub`.
+Select with `REELFORGE_VOICE` or `voice --provider`. Without either, a reel keeps the provider it was last
+voiced with, so running `continue` again after an edit pays on the GPU for the changed text; a new reel uses `stub`.
 
 ## Reference voice
 

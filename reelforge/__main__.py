@@ -106,11 +106,13 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--approve-script", action="store_true", help="do not stop: continue to package without a review")
     a.add_argument("--force-script", action="store_true", help="rewrite script.json even if it is up to date")
     a.add_argument("--force-voice", action="store_true", help="redo the voice (paid GPU) even if it is up to date")
-    a.add_argument("--provider", choices=config.VOICE_PROVIDERS, help="voice provider (default REELFORGE_VOICE or stub)")
+    a.add_argument("--provider", choices=config.VOICE_PROVIDERS, help="voice provider (default REELFORGE_VOICE, else the one "
+                                                                      "already used, else stub)")
     c = sp.add_parser("continue", help="voice -> package on a reviewed script")
     reel_arg(c, force=False)
     c.add_argument("--force-voice", action="store_true", help="redo the voice (paid GPU) even if it is up to date")
-    c.add_argument("--provider", choices=config.VOICE_PROVIDERS, help="voice provider (default REELFORGE_VOICE or stub)")
+    c.add_argument("--provider", choices=config.VOICE_PROVIDERS, help="voice provider (default REELFORGE_VOICE, else the one "
+                                                                      "already used, else stub)")
     st = sp.add_parser("status", help="progress of a reel")
     reel_arg(st, force=False)
     ca = sp.add_parser("catalog", help="list the scene catalog (studio/scenes.catalog.json)")

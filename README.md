@@ -85,11 +85,11 @@ CRLF and BOM files are read correctly. A secret value is never printed, logged o
 | `REELFORGE_LLM` | `stub` (default, fixtures) / `api` (publishable) / `claude-code` (test only: reel flagged not publishable) |
 | `REELFORGE_ANTHROPIC_API_KEY` | key for `api` mode |
 | `REELFORGE_LLM_BUDGET` | LLM cap per reel in USD (default 5; `0` forbids spending; `off` removes the cap) |
-| `REELFORGE_VOICE` | `stub` (default) / `gpu` |
+| `REELFORGE_VOICE` | `stub` / `gpu` (default: the one the reel already used, else `stub`) |
 | `REELFORGE_GPU_PROVIDER` | serverless GPU provider (default: the bundled adapter, see [Providers](#providers)) |
 | `REELFORGE_GPU_DAILY_CAP` | daily GPU cap in USD, all reels together (default 3) |
 | `REELFORGE_LANGUAGE` | default reel language (`en` or `fr`) |
-| `REELFORGE_IMAGES` | long-form images: `stub` (default) / `files` / `package.module:Class` |
+| `REELFORGE_IMAGES` | long-form images: `stub` / `files` / `package.module:Class` (default: the one the reel already used, else `stub`) |
 | `REELFORGE_IMAGES_BUDGET` | long-form image cap per reel in USD (default 2; `0` forbids paid images) |
 
 `.env.example` lists every name; the docstring of `reelforge/config.py` documents the tuning variables.

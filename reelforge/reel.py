@@ -183,6 +183,16 @@ class Reel:
         s.update(fields)
         write_json(self.path("state.json"), s)
 
+    def recorded_provider(self, step: str) -> str | None:
+        """Provider last used by ``voice`` or ``images``: a later run without an explicit choice keeps it instead of replacing a
+        paid result by the stub."""
+        entry = self.state.get(step) or {}
+        return entry.get("choice") or entry.get("provider")
+
+    def record_provider(self, step: str, choice: str) -> None:
+        """Call it before the first take or image of a run: a run that stops halfway is then resumed with the same provider."""
+        self.update_state(**{step: {**(self.state.get(step) or {}), "choice": choice}})
+
     def mark_subscription(self, step: str) -> None:
         """A step was written through the claude-code test mode: the reel is no longer publishable."""
         steps = list(self.state.get("llm_subscription") or [])

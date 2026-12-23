@@ -324,7 +324,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     n_takes = config.voice_takes(takes)
     language = reel.language
     try:
-        prov = choose(provider, language=language, reel_dir=reel.folder)
+        prov = choose(config.voice_provider(provider, reel.recorded_provider("voice")), language=language, reel_dir=reel.folder)
     except ProviderError as exc:
         raise ReelError(f"voice: {exc}") from exc
     settings = prov.settings()
@@ -379,6 +379,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         requests = _requests_to_prefetch(plan, cache, reel, multi, n_takes, rechoose)
         if requests:
             probe()
+            reel.record_provider("voice", prov.name)
             prov.prefetch(requests)
         from .align import beat_boundaries
         beat_entries, blocks, pieces, t = [], [], [], 0.0

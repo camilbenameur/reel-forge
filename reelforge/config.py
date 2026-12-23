@@ -11,7 +11,7 @@ Environment variables (all optional):
     REELFORGE_EFFORT               optional effort level passed to the model
     REELFORGE_CLAUDE_TIMEOUT       seconds allowed to one ``claude -p`` call (default 900)
     CLAUDE_BIN                     path of the ``claude`` binary (``claude-code`` mode)
-    REELFORGE_VOICE                gpu | stub (default stub)
+    REELFORGE_VOICE                gpu | stub (default: the one the reel already used, else stub)
     REELFORGE_GPU_DAILY_CAP        daily GPU spending cap in USD (default 3), see ``costs``
     REELFORGE_GPU_PROVIDER         serverless GPU provider (default: bundled adapter; credentials: README, section Providers)
     REELFORGE_VOICE_SPLIT          continuous | beat (default: the provider's own: continuous for gpu, beat for stub)
@@ -21,7 +21,8 @@ Environment variables (all optional):
     REELFORGE_VOICE_TEMPERATURE / REELFORGE_VOICE_TOP_P    sampling settings of the cloned voice (default: the model's)
     REELFORGE_WHISPER_MODEL        faster-whisper model used for alignment (default small)
     REELFORGE_RENDER_CONCURRENCY   browser tabs used by the render (default 2)
-    REELFORGE_IMAGES               long-form images: stub (default) | files | package.module:Class (plug-in)
+    REELFORGE_IMAGES               long-form images: stub | files | package.module:Class, a plug-in (default: the one the reel
+                                   already used, else stub)
     REELFORGE_IMAGES_BUDGET        long-form image spending cap per reel in USD (default 2; 0 forbids any spend; ``off``)
     REELFORGE_FFMPEG / REELFORGE_FFPROBE   binaries (default: found on the PATH)
 
@@ -143,8 +144,9 @@ def model(role: str = "write") -> str:
     return os.environ.get("REELFORGE_MODEL_WRITE") or DEFAULT_MODEL_WRITE
 
 
-def voice_provider(value: str | None = None) -> str:
-    name = (value or os.environ.get("REELFORGE_VOICE") or "").strip().lower() or "stub"
+def voice_provider(value: str | None = None, recorded: str | None = None) -> str:
+    """The given value, else REELFORGE_VOICE, else the provider the reel already used (``recorded``), else ``stub``."""
+    name = (value or os.environ.get("REELFORGE_VOICE") or recorded or "").strip().lower() or "stub"
     if name not in VOICE_PROVIDERS:
         raise ConfigError(f"voice provider {name!r} is unknown (expected: {', '.join(VOICE_PROVIDERS)})")
     return name
@@ -223,10 +225,11 @@ LONGFORM_FPS = 30
 DEFAULT_IMAGES_BUDGET_USD = 2.0
 
 
-def image_provider(value: str | None = None) -> str:
+def image_provider(value: str | None = None, recorded: str | None = None) -> str:
     """Image provider of the long-form mode: ``stub`` (default, free placeholders), ``files`` (images you supply) or a plug-in
-    ``package.module:Class``. The given value, else REELFORGE_IMAGES, else ``stub``."""
-    return (value or os.environ.get("REELFORGE_IMAGES") or "").strip() or "stub"
+    ``package.module:Class``. The given value, else REELFORGE_IMAGES, else the provider the reel already used (``recorded``),
+    else ``stub``."""
+    return (value or os.environ.get("REELFORGE_IMAGES") or recorded or "").strip() or "stub"
 
 
 def images_budget() -> float | None:

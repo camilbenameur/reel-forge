@@ -45,12 +45,13 @@ def estimate(reel: Reel, image_provider: str | None = None) -> str:
     from .images import get_provider
     script = script_mod.load_validated(reel)
     report = script_mod.validate(script)
-    prov = get_provider(config.image_provider(image_provider), reel)
+    prov = get_provider(config.image_provider(image_provider, reel.recorded_provider("images")), reel)
     budget = config.images_budget()
     cost = report.shots * float(prov.cost_usd)
     cap = "no cap" if budget is None else f"cap {budget:.2f} USD"
+    voice = config.voice_provider(None, reel.recorded_provider("voice"))
     return "\n".join([f"{report.shots} shots, {report.word_count} words, about {report.estimated_duration / 60:.1f} min of speech",
-                      f"voice: {config.voice_provider()} (GPU voice is billed by compute time: `python -m reelforge gpu costs`)",
+                      f"voice: {voice} (GPU voice is billed by compute time: `python -m reelforge gpu costs`)",
                       f"images: {prov.name}, up to {report.shots} x {prov.cost_usd:g} = {cost:.2f} USD ({cap})"])
 
 
@@ -104,8 +105,10 @@ def add_parser(sp: argparse._SubParsersAction) -> None:
     reel_arg(c, force=False)
     for parser in (a, c):
         parser.add_argument("--force-voice", action="store_true", help="redo the voice (paid on the GPU) even if up to date")
-        parser.add_argument("--voice-provider", choices=config.VOICE_PROVIDERS, help="default REELFORGE_VOICE or stub")
-        parser.add_argument("--image-provider", help="stub | files | package.module:Class (default REELFORGE_IMAGES or stub)")
+        parser.add_argument("--voice-provider", choices=config.VOICE_PROVIDERS,
+                            help="default REELFORGE_VOICE, else the one already used, else stub")
+        parser.add_argument("--image-provider", help="stub | files | package.module:Class "
+                                                       "(default REELFORGE_IMAGES, else the one already used, else stub)")
     v = ls.add_parser("voice", help="voice.wav, one take per shot")
     reel_arg(v)
     v.add_argument("--provider", choices=config.VOICE_PROVIDERS)

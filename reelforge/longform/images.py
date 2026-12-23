@@ -1,6 +1,6 @@
 """Long-form images: one still per shot, from a pluggable provider.
 
-Providers (``REELFORGE_IMAGES`` or ``--provider``):
+Providers (``REELFORGE_IMAGES`` or ``--provider``, else the one the reel already used):
 
 - ``stub``: deterministic placeholder gradients, free, offline. For tests and for judging pacing before spending anything.
 - ``files``: images you provide, in ``<reel>/images-in/<shot id>.(png|jpg|webp)`` (for example ``shot-001.png``); each one is
@@ -151,7 +151,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
     script = script_mod.load_validated(reel)
     geo = geometry(reel)
     width, height = geo["width"], geo["height"]
-    name = config.image_provider(provider)
+    name = config.image_provider(provider, reel.recorded_provider("images"))
     prov = get_provider(name, reel)
     manifest_path = reel.path("images", "manifest.json")
     manifest = read_json(manifest_path, {}) if manifest_path.exists() and not force else {}
@@ -175,6 +175,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
                              f"cap {budget:.2f} USD (REELFORGE_IMAGES_BUDGET)")
     if todo:
         log.info("images: %d of %d to generate with %s (about %.2f USD)", len(todo), len(flat), prov.name, estimate)
+        reel.record_provider("images", name)
     for shot, prompt, key, file in todo:
         try:
             details = prov.generate(prompt, file, width=width, height=height, seed=seed_of(shot["id"], prompt)) or {}
@@ -190,6 +191,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
                         **{k: v for k, v in details.items() if isinstance(v, (str, int, float, bool))})
     manifest = {s["id"]: manifest[s["id"]] for s in flat}
     write_json(manifest_path, manifest)
-    reel.update_state(images={"provider": prov.name, "count": len(flat), "generated": len(todo),
+    reel.update_state(images={"provider": prov.name, "choice": name, "count": len(flat), "generated": len(todo),
                               "cost_usd": round(estimate, 4)})
     return manifest

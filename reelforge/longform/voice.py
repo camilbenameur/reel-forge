@@ -42,7 +42,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
     output, takes_path = reel.path("voice.wav"), reel.path("voice", "takes.json")
     language = reel.language
     try:
-        prov = choose(provider, language=language, reel_dir=reel.folder)
+        prov = choose(config.voice_provider(provider, reel.recorded_provider("voice")), language=language, reel_dir=reel.folder)
     except ProviderError as exc:
         raise ReelError(f"voice: {exc}") from exc
     settings = prov.settings()
@@ -67,6 +67,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
             log.info("voice: %d of %d shots to synthesise with %s", len(missing), len(plan), prov.name)
             if prov.probe_before_take:
                 log.info("voice: %s", prov.probe())
+            reel.record_provider("voice", prov.name)
         for i in range(0, len(missing), PREFETCH_GROUP):
             prov.prefetch([(p["text"], 0) for p in missing[i:i + PREFETCH_GROUP]])
             for p in missing[i:i + PREFETCH_GROUP]:

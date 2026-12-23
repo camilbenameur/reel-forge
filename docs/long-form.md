@@ -48,13 +48,15 @@ chapter in the description.
 
 ## Image providers
 
-`REELFORGE_IMAGES` or `--image-provider`:
+`REELFORGE_IMAGES` or `--image-provider`. Without either, a reel keeps the provider it last used (recorded in its `state.json`);
+a new reel uses `stub`:
 
 - `stub`: deterministic placeholder gradients (free). For pacing and tests.
 - `files`: pictures you supply in `<reel>/images-in/shot-001.png` (also `.jpg`, `.webp`), scaled and cropped to the video size.
 - `package.module:Class`: your own backend. The class is created with the reel, `Class(reel)`, and implements
   `name`, `cost_usd` (per image), `fingerprint()` and `generate(prompt, out_png, *, width, height, seed)` (see
-  `reelforge/longform/images.py`). The environment variable names a module that is imported and run: set it only to code you trust.
+  `reelforge/longform/images.py`). The name given, or recorded in `state.json`, is a module that is imported and run: use only
+  code you trust.
 
 ## Limits
 
