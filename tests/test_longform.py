@@ -392,6 +392,13 @@ def test_chapters_merge_short_sections():
     assert package.timestamp(65) == "1:05" and package.timestamp(3700) == "1:01:40"
 
 
+def test_chapters_after_a_short_opening_last_ten_seconds():
+    from reelforge.longform import package
+    tl = {"sections": [{"title": "A", "start": 0, "end": 8}, {"title": "B", "start": 8, "end": 60},
+                       {"title": "C", "start": 60, "end": 120}]}
+    assert package.chapters(tl) == [{"start": 0.0, "title": "A"}, {"start": 60, "title": "C"}]
+
+
 def run_pipeline(reel):
     for step in ("voice", "images", "timeline", "render", "check", "package"):
         lf_cli.run_step(step, reel)
