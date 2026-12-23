@@ -64,6 +64,10 @@ class GPUProvider(Protocol):
     def call_many(self, function: str, requests: list[dict[str, Any]], *, timeout_s: float = 1800.0) -> list[Result]:
         """Submit every request at once, then wait for each; order kept; the jobs still running are cancelled on failure."""
 
+    @staticmethod
+    def credentials_problem() -> str | None:
+        """None when the credentials are available, else a message saying how to provide them."""
+
     # --- management (``python -m reelforge.gpu``); `deploy` and `undeploy` are static: they need no credentials to be built ---
     @staticmethod
     def deploy() -> int:
@@ -79,8 +83,9 @@ class GPUProvider(Protocol):
     def status_lines(self) -> list[str]:
         """Human-readable lines: balance, running workers, forgotten resources."""
 
-    # --- cost ---
-    def estimate_cost(self, gpu: str, compute_s: float) -> float:
+    # --- cost (`estimate_cost` is static: the cost journal calls it on the class) ---
+    @staticmethod
+    def estimate_cost(gpu: str, compute_s: float) -> float:
         """Estimated cost in USD of a job that computed for `compute_s` on card `gpu` (billing overheads included)."""
 
     def plan_estimate(self, jobs: int, segments: int = 0, gpu: str = "?") -> float:

@@ -138,8 +138,8 @@ Measured numbers (RunPod adapter, serverless, 2026-11-18):
 
 **Adding a provider.** Write a class with the methods of `GPUProvider` in `reelforge/gpu/providers/<name>.py` (the `call` and
 `call_many` helpers, the cancel-on-failure and journal-once guarantees are documented in `base.py`; the RunPod adapter is the
-reference), give it a `name`, a static `credentials_problem()` returning `None` or a fix-it message, and `estimate_cost` /
-`plan_estimate` so the daily cap keeps working. Register it in `reelforge/gpu/registry.py` (`register("<name>", "module:Class")`
+reference), give it a `name`, a static `credentials_problem()` returning `None` or a fix-it message, a static
+`estimate_cost(gpu, compute_s)` and `plan_estimate` so the daily cap keeps working. Register it in `reelforge/gpu/registry.py` (`register("<name>", "module:Class")`
 or an entry of the built-in table), then select it with `REELFORGE_GPU_PROVIDER=<name>`. Test it with HTTP doubles, never a real
 account: `reelforge/gpu/providers/runpod_fake.py` shows the pattern.
 | Scale | 0 to 2 workers; nothing runs and nothing is billed at rest |
