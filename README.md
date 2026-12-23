@@ -28,9 +28,10 @@ Requirements: Python 3.11+, Node 20+, ffmpeg.
     python -m venv .venv && . .venv/bin/activate
     pip install -e '.[quality,recognition,llm,test]'     # add ',deploy' to deploy the GPU worker
     (cd studio && npm ci --ignore-scripts)
+    (cd studio && npx remotion browser ensure)           # downloads the headless browser used by `render` (needs network, once)
     cp .env.example .env                                 # then fill in only the names you need
 
-With the defaults (`REELFORGE_LLM=stub`, `REELFORGE_VOICE=stub`) the whole pipeline runs offline, for free, on fixtures and
+With the defaults (`REELFORGE_LLM=stub`, `REELFORGE_VOICE=stub`) the whole pipeline runs offline once installed, for free, on fixtures and
 deterministic beeps. That is the way to try it first:
 
     python -m reelforge all "How freelancers automate invoicing"      # new -> script, then STOPS for review
