@@ -25,6 +25,7 @@ def test_en_digits_in_text():
 def test_fr_digits_in_text():
     assert fr.spoken_text("Il y a 22 % de *chance*, 3,5 et 1 500 €, le 1er") == \
         "Il y a vingt-deux pour cent de chance, trois virgule cinq et mille cinq cents euros, le premier"
+    assert fr.spoken_text("12 500,75") == "douze mille cinq cents virgule sept cinq"
 
 
 def test_tokens_unify_digits_and_hyphens():
@@ -32,6 +33,12 @@ def test_tokens_unify_digits_and_hyphens():
     assert en.tokens("Don't stop") == ["dont", "stop"]
     assert fr.tokens("vingt-deux") == fr.tokens("22") == ["vingt", "deux"]
     assert fr.tokens("L’idée") == ["lidee"]
+    for digits, words in (("50 %", "cinquante pour cent"), ("50 %", "cinquante pour cent"), ("10 000", "dix mille"),
+                          ("3,5", "trois virgule cinq"), ("1er", "premier"), ("1 500 €", "mille cinq cents euros")):
+        assert fr.tokens(digits) == fr.tokens(words) == words.split()
+    # a number glued to something else stays a word of its own
+    for digits, words in (("24h", "vingt quatre h"), ("8h30", "huit h trente"), ("12:30", "douze trente"), ("9/10", "neuf dix")):
+        assert fr.tokens(digits) == words.split()
     assert base.tokens("Twelve", "en") == ["twelve"]
 
 

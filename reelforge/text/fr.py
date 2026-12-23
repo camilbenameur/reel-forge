@@ -52,19 +52,20 @@ def number_to_words(n: int) -> str:
     return str(n)
 
 
-def numbers_to_words(text: str) -> str:
-    """Replace numbers written in digits by their reading ("3,5" -> "trois virgule cinq", "20 %" -> "vingt pour cent")."""
-    def decimal(m: re.Match) -> str:
-        whole, frac = m.group(1), m.group(2)
-        return f"{number_to_words(int(whole))} virgule {' '.join(number_to_words(int(c)) for c in frac)}"
-
+def _signs_to_words(text: str) -> str:
+    """Write out percent and euro signs, decimals, thousands and "1er": only whole numbers are left in digits
+    ("3,5 %" -> "3 virgule 5 pour cent", "10 000" -> "10000")."""
     text = re.sub(r"(\d+(?:[,.]\d+)?)[" + _SPACES + r"]*%", r"\1 pour cent", text)
     text = re.sub(r"(\d+(?:[,.]\d+)?)[" + _SPACES + r"]*€", r"\1 euros", text)
-    text = re.sub(r"(\d+)[,.](\d+)", decimal, text)
     text = re.sub(r"\b1er\b", "premier", text)
     text = re.sub(r"(?<![\d,.])\d{1,3}(?:[" + _SPACES + r"]\d{3})+(?!\d)",
                   lambda m: str(int(re.sub(r"\D", "", m.group(0)))), text)
-    return re.sub(r"\d+", lambda m: number_to_words(int(m.group(0))), text)
+    return re.sub(r"(\d+)[,.](\d+)", lambda m: f"{m.group(1)} virgule {' '.join(m.group(2))}", text)
+
+
+def numbers_to_words(text: str) -> str:
+    """Replace numbers written in digits by their reading ("3,5" -> "trois virgule cinq", "20 %" -> "vingt pour cent")."""
+    return re.sub(r"\d+", lambda m: number_to_words(int(m.group(0))), _signs_to_words(text))
 
 
 def spoken_text(text: str) -> str:
@@ -78,8 +79,8 @@ def tokens(text: str) -> list[str]:
     """Normalized words of a text (non-empty), for WER and matching; a hyphen separates two words.
 
     Numbers in digits are brought to their reading in words: a script that writes "12" and a transcript that says "douze"
-    (or the reverse) give the same tokens."""
-    text = re.sub(r"\d+", lambda m: " " + number_to_words(int(m.group(0))) + " ", text)
+    (or the reverse) give the same tokens. Same for "50 %", "10 000", "3,5" and "1er"."""
+    text = re.sub(r"\d+", lambda m: " " + number_to_words(int(m.group(0))) + " ", _signs_to_words(text))
     t = text.replace(NBSP, " ").replace(NNBSP, " ").replace("-", " ").replace("'", "").replace("’", "")
     return [n for n in (normalize(m) for m in t.split()) if n]
 
