@@ -55,7 +55,7 @@ class DoubleProvider:
         return ["double: ok"]
 
     @staticmethod
-    def estimate_cost(gpu, compute_s):
+    def estimate_cost(gpu, compute_s, queue_s=0.0):
         return round(compute_s * 0.001, 5)
 
     @staticmethod

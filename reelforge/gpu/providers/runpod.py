@@ -157,8 +157,8 @@ class RunPodProvider:
     # --- cost ---------------------------------------------------------------------------------------------------------------
 
     @staticmethod
-    def estimate_cost(gpu: str, compute_s: float) -> float:
-        return estimate(gpu, compute_s)
+    def estimate_cost(gpu: str, compute_s: float, queue_s: float = 0.0) -> float:
+        return job_cost(gpu, compute_s, queue_s)
 
     @staticmethod
     def plan_estimate(jobs: int, segments: int = 0, gpu: str = "?") -> float:
@@ -288,7 +288,7 @@ def _graphql(query: str) -> dict:
 # RunPod serverless prices (flex, per second) by card, read with `rp catalog --serverless` on 2026-11-18. Used to estimate the
 # cost of a job from its execution time: it is an estimate, the real bill is read on the account balance
 # (`python -m reelforge.gpu balance`). Cold starts are billed too, until the worker is ready; they are not part of
-# executionTime, hence the billing factor below.
+# executionTime, hence the billing factor below and the fixed costs of `job_cost`.
 SURVEY_DATE = "2026-11-18"
 DOLLARS_PER_HOUR = {
     "NVIDIA RTX A4000": 0.58, "NVIDIA RTX A4500": 0.58, "NVIDIA RTX 4000 Ada Generation": 0.58,
@@ -326,6 +326,14 @@ IDLE_S = 90.0
 MAX_WORKERS = 2
 COMPUTE_S_PER_SEGMENT = 8.0          # measured: ~5 s per 10 s take on a 4090, rounded up
 COMPUTE_S_PER_JOB = 10.0             # model warm-up inside a job
+
+
+def job_cost(gpu: str, compute_s: float, queue_s: float = 0.0) -> float:
+    """Estimated cost in USD of a finished job. Cold start and idle time are fixed costs: the proportional factor alone
+    under-counts a short isolated job by more than ten times. The wait before the job (`queue_s`) contains the cold start, and
+    counts for one cold start at most: beyond that, the job was only waiting for a free worker."""
+    fixed = estimate(gpu, compute_s + min(max(queue_s, 0.0), COLD_START_S) + IDLE_S, factor=1.0)
+    return max(fixed, estimate(gpu, compute_s))
 
 
 def plan_estimate(jobs: int, segments: int = 0, gpu: str = "?") -> float:

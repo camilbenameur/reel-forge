@@ -80,8 +80,9 @@ class GPUProvider(Protocol):
         """Human-readable lines: balance, running workers, forgotten resources."""
 
     # --- cost ---
-    def estimate_cost(self, gpu: str, compute_s: float) -> float:
-        """Estimated cost in USD of a job that computed for `compute_s` on card `gpu` (billing overheads included)."""
+    def estimate_cost(self, gpu: str, compute_s: float, queue_s: float = 0.0) -> float:
+        """Estimated cost in USD of a job that waited `queue_s` then computed for `compute_s` on card `gpu` (billing overheads
+        included)."""
 
     def plan_estimate(self, jobs: int, segments: int = 0, gpu: str = "?") -> float:
         """Cautious cost in USD of `jobs` jobs carrying `segments` segments, to refuse a call before submitting it."""

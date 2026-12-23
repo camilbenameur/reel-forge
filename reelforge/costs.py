@@ -6,7 +6,7 @@ Two ledgers:
   CAP (``REELFORGE_GPU_DAILY_CAP``, 3 USD by default): beyond it, no GPU job is submitted that UTC day. The check is made BEFORE a call with a conservative estimate of the whole
   call (GPUProvider.plan_estimate), not only against what is already spent.
 
-GPU costs are estimates: job compute time times the card rate times the provider billing factor (see the adapter in gpu/providers/).
+GPU costs are estimates made by the provider adapter from the wait and compute times of the job (see gpu/providers/).
 Nothing written here ever contains a secret.
 """
 
@@ -119,7 +119,7 @@ def gpu_journal(reel_ledger: Ledger | None = None, step: str = "?") -> Callable[
 
     def record(function: str, res: Any) -> None:
         gpu = str(res.output.get("gpu") or "?")
-        cost = provider.estimate_cost(gpu, res.compute_s)
+        cost = provider.estimate_cost(gpu, res.compute_s, res.queue_s)
         details = {"function": function, "job": res.job, "gpu": gpu, "compute_s": res.compute_s,
                    "queue_s": res.queue_s, "estimated": True}
         status = (getattr(res, "extra", None) or {}).get("status")
