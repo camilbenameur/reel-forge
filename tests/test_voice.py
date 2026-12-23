@@ -32,6 +32,15 @@ def test_stub_voice_pipeline(made_script):
     assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
 
 
+def test_a_change_of_split_redoes_the_voice(made_script):
+    assert voice.run(made_script)["split"] == "beat"
+    assert voice.run(made_script, split="continuous")["split"] == "continuous"
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    assert voice.run(made_script)["split"] == "continuous"                  # no split asked for (`continue`): kept as it is
+    assert voice.run(made_script, split="continuous")["split"] == "continuous"
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
 def test_take_defect_rules():
     assert voice.take_defect(0, 0, [], 5) == "silent or empty audio"
     assert "too short" in voice.take_defect(0.5, 0.5, [], 20)

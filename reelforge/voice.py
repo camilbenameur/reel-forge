@@ -332,7 +332,10 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
     if not force and not rechoose and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
         previous = reel.read("voice", "takes.json")
-        if n_takes <= previous.get("takes_requested", 1) and previous.get("fingerprint") == fingerprint:
+        # a split asked for (option or REELFORGE_VOICE_SPLIT) redoes the voice; without one, the split of voice.wav is kept
+        made_with = previous.get("split", prov.default_split)
+        if (n_takes <= previous.get("takes_requested", 1) and previous.get("fingerprint") == fingerprint
+                and config.voice_split(split, made_with) == made_with):
             log.info("voice.wav is up to date: skipped")
             return previous
     script = load_validated(reel)
