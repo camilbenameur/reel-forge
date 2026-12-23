@@ -377,6 +377,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
                          "key": f"{fingerprint}|{spoken}"})
         # all takes leave together (one GPU call: a batch is much faster than takes one by one)
         reel.invalidate(output)
+        if force:
+            prov.discard_pending()
         requests = _requests_to_prefetch(plan, {} if force else cache, reel, multi, n_takes, rechoose)
         if requests:
             probe()
@@ -448,5 +450,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         report["warning"] = warning
     reel.write(report, "voice", "takes.json")
     reel.mark(output, reel.path("script.json"))
+    prov.discard_pending()
     reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_beats": report["rejected_beats"]})
     return report

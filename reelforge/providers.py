@@ -15,10 +15,13 @@ REELFORGE_GPU_DAILY_CAP. Provider credentials are loaded at CLI start by ``secre
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import logging
 import math
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +29,7 @@ import numpy as np
 from . import config, costs
 from .gpu import registry
 from .gpu.base import GPUError
+from .reel import read_json, write_bytes_atomic
 from .text import base
 
 log = logging.getLogger("reelforge.providers")
@@ -80,6 +84,9 @@ class VoiceProvider:
 
     def prefetch(self, requests: list[tuple[str, int]]) -> None:
         """Prepare in advance the takes (text, attempt) that voice.py will need: nothing by default."""
+
+    def discard_pending(self) -> None:
+        """Forget the takes received but not consumed by a finished step: nothing by default."""
 
     def known_defect(self, text: str, attempt: int) -> str | None:
         """Defect reported by the provider itself for this take (e.g. model stopped at the token cap), else None."""
@@ -211,8 +218,9 @@ class GPUVoice(VoiceProvider):
     # --- synthesis ---
     def prefetch(self, requests: list[tuple[str, int]]) -> None:
         """One single ``clone`` request for all the takes (text, attempt): takes of the same text are neighbours (batch =
-        their number), several texts share the call. Results wait in memory until ``synthesize`` asks for them."""
-        fresh = [r for r in dict.fromkeys(requests) if r not in self._memory]
+        their number), several texts share the call. Results wait in memory until ``synthesize`` asks for them, and in
+        ``voice/pending/`` until the step succeeds: takes already paid survive a failure of the checks or of a retry."""
+        fresh = [r for r in dict.fromkeys(requests) if r not in self._memory and not self._restore(*r)]
         if not fresh:
             return
         by_text: dict[str, list[int]] = {}
@@ -223,8 +231,34 @@ class GPUVoice(VoiceProvider):
         log.info("GPU voice: %d take(s) of %d text(s) in one call (batch %d)", len(order), len(by_text), batch)
         takes = self._clone([self._segment(t, a) for t, a in order], batch)
         for (text, attempt), take in zip(order, takes):
-            self._memory[(text, attempt)] = take.wav(OUTPUT_RATE)
             self._note_defect(text, attempt, take)
+            self._memory[(text, attempt)] = self._keep(text, attempt, take.wav(OUTPUT_RATE))
+
+    def _pending(self, text: str, attempt: int) -> Path | None:
+        if self.reel_dir is None:
+            return None
+        key = f"{self.fingerprint()}|{self.settings()}|{attempt}|{text}"
+        return Path(self.reel_dir) / "voice" / "pending" / f"{hashlib.sha256(key.encode()).hexdigest()[:20]}.wav"
+
+    def _keep(self, text: str, attempt: int, wav: bytes) -> bytes:
+        path = self._pending(text, attempt)
+        if path is not None:                     # the defect first: a take on disk always has its verdict
+            write_bytes_atomic(path.with_suffix(".json"), json.dumps({"defect": self.known_defect(text, attempt)}).encode())
+            write_bytes_atomic(path, wav)
+        return wav
+
+    def _restore(self, text: str, attempt: int) -> bool:
+        path = self._pending(text, attempt)
+        if path is None or not path.is_file():
+            return False
+        if defect := read_json(path.with_suffix(".json"), {}).get("defect"):
+            self._defects[(text, attempt)] = defect
+        self._memory[(text, attempt)] = path.read_bytes()
+        return True
+
+    def discard_pending(self) -> None:
+        if self.reel_dir is not None:
+            shutil.rmtree(Path(self.reel_dir) / "voice" / "pending", ignore_errors=True)
 
     def _note_defect(self, text: str, attempt: int, take) -> None:
         if take.cap_reached or take.audio_dropped:
@@ -237,12 +271,11 @@ class GPUVoice(VoiceProvider):
         return self._defects.get((text, attempt))
 
     def synthesize(self, text: str, attempt: int = 0) -> bytes:
-        already = self._memory.pop((text, attempt), None)
-        if already is not None:
-            return already
+        if (text, attempt) in self._memory or self._restore(text, attempt):
+            return self._memory.pop((text, attempt))
         takes = self._clone([self._segment(text, attempt)], 1)
         self._note_defect(text, attempt, takes[0])
-        return takes[0].wav(OUTPUT_RATE)
+        return self._keep(text, attempt, takes[0].wav(OUTPUT_RATE))
 
 
 def _transcode_flac(data: bytes) -> bytes:

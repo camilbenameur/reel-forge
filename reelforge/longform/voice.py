@@ -67,6 +67,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
     script = script_mod.load_validated(reel)
     flat = script_mod.shots(script)
     reel.invalidate(output)
+    if force:
+        prov.discard_pending()
     try:
         cache_path = reel.path("voice", "shots", "cache.json")
         cache = _load_cache(cache_path)
@@ -112,6 +114,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
               "rejected_shots": [e["id"] for e in entries if not e["ok"]], "shots": entries}
     reel.write(report, "voice", "takes.json")
     reel.mark(output, reel.path("script.json"))
+    prov.discard_pending()
     reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_shots": report["rejected_shots"]})
     return report
 
