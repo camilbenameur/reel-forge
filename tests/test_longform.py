@@ -172,6 +172,25 @@ def test_voice_one_take_per_shot_and_cache(root, synth_calls):
     assert len(synth_calls) == 7                                # --force redoes every take
 
 
+def insert_first(script):
+    return edit(script, lambda s: s["sections"][0]["shots"].insert(0, {
+        "narration": "A brand new opening shot for this video.", "image_prompt": "A curtain opening on an empty stage"}))
+
+
+def test_inserting_or_removing_a_shot_pays_for_no_other_take(root, synth_calls):
+    reel = tiny_reel(root)
+    before = lf_voice.run(reel)["shots"]
+    cache = reel.read("voice", "shots", "cache.json")
+    reel.write({i: {k: v for k, v in e.items() if k != "file"} for i, e in cache.items()}, "voice", "shots", "cache.json")
+    reel.write(insert_first(SMALL), "script.json")                     # and the cache has the former format, without "file"
+    after = lf_voice.run(reel)["shots"]
+    assert len(synth_calls) == 4 and synth_calls[-1].startswith("A brand new opening")
+    assert [s["speech"] for s in after[1:]] == [s["speech"] for s in before]
+    reel.write(SMALL, "script.json")
+    assert [s["speech"] for s in lf_voice.run(reel)["shots"]] == [s["speech"] for s in before]
+    assert len(synth_calls) == 4
+
+
 def test_voice_section_pause(root):
     reel = tiny_reel(root)
     shots = lf_voice.run(reel)["shots"]
@@ -245,6 +264,19 @@ def test_image_budget_blocks_before_any_spend(root, monkeypatch):
     assert len(PaidImages.made) == 3 and reel.ledger.total("images") == pytest.approx(1.5)
     images.run(reel, provider=f"{__name__}:PaidImages")                 # cached: no new spend
     assert len(PaidImages.made) == 3 and reel.ledger.total("images") == pytest.approx(1.5)
+
+
+def test_inserting_a_shot_pays_for_one_image(root):
+    reel = tiny_reel(root)
+    PaidImages.made.clear()
+    first = images.run(reel, provider=f"{__name__}:PaidImages")
+    content = {m["key"]: reel.path(m["file"]).read_bytes() for m in first.values()}
+    reel.write(insert_first(SMALL), "script.json")
+    second = images.run(reel, provider=f"{__name__}:PaidImages")
+    assert len(PaidImages.made) == 4 and reel.ledger.total("images") == pytest.approx(2.0)
+    assert len({m["file"] for m in second.values()}) == 4
+    assert [second[f"shot-00{n + 1}"]["key"] for n in (1, 2, 3)] == [first[f"shot-00{n}"]["key"] for n in (1, 2, 3)]
+    assert all(reel.path(m["file"]).read_bytes() == content[m["key"]] for m in second.values() if m["key"] in content)
 
 
 def test_image_budget_counts_what_was_already_spent(root, monkeypatch):

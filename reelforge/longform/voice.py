@@ -5,12 +5,13 @@ checks (silence, truncation, run-on, word error rate for a cloned voice). Becaus
 measured and the picture needs no speech recognition to follow the voice.
 
 Takes are cached in ``voice/shots/`` under a key made of the provider fingerprint and the spoken text: running the step again
-never pays twice for a shot whose text did not change. All the missing takes of a run leave to the provider together
+never pays twice for a shot whose text did not change, even when shots were added or removed before it. All the missing takes of a run leave to the provider together
 (``prefetch``, in groups of ``PREFETCH_GROUP``), which is how the GPU provider batches them.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 
 import numpy as np
@@ -21,6 +22,7 @@ from ..costs import BudgetExceeded
 from ..providers import ProviderError, choose
 from ..reel import Reel, ReelError, read_json, write_json
 from ..text import base
+from . import reuse
 from . import script as script_mod
 
 log = logging.getLogger("reelforge.longform.voice")
@@ -57,12 +59,15 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
     try:
         cache_path = reel.path("voice", "shots", "cache.json")
         cache = read_json(cache_path, {}) if cache_path.exists() and not force else {}
+        for shot_id, entry in cache.items():
+            entry.setdefault("file", f"voice/shots/{shot_id}.wav")          # caches written before the "file" field
         plan = []
         for shot in flat:
             text = spoken(shot["narration"], language)
-            plan.append({"shot": shot, "text": text, "key": f"{fingerprint}|{text}",
-                         "file": reel.path("voice", "shots", f"{shot['id']}.wav")})
-        missing = [p for p in plan if cache.get(p["shot"]["id"], {}).get("key") != p["key"] or not p["file"].exists()]
+            plan.append({"shot": shot, "text": text, "key": f"{fingerprint}|{text}"})
+        kept = reuse.kept(cache, [(p["shot"]["id"], p["key"]) for p in plan], reel.folder)
+        cache.update(kept)
+        missing = [p for p in plan if p["shot"]["id"] not in kept]
         if missing:
             log.info("voice: %d of %d shots to synthesise with %s", len(missing), len(plan), prov.name)
             if prov.probe_before_take:
@@ -71,12 +76,15 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
             prov.prefetch([(p["text"], 0) for p in missing[i:i + PREFETCH_GROUP]])
             for p in missing[i:i + PREFETCH_GROUP]:
                 x, sr, info, _ = short_voice._take(prov, p["text"], language)
-                audio.write(p["file"], x, sr)
-                cache[p["shot"]["id"]] = {"key": p["key"], "info": info}
+                shot_id = p["shot"]["id"]
+                file = reuse.new_file(cache, shot_id, hashlib.sha256(p["key"].encode()).hexdigest(), "voice/shots", ".wav")
+                audio.write(reel.folder / file, x, sr)
+                cache[shot_id] = {"key": p["key"], "file": file, "info": info}
                 write_json(cache_path, cache)          # a crash never loses a paid take
+        write_json(cache_path, cache)
         pieces, entries, t = [], [], 0.0
         for n, p in enumerate(plan):
-            x, sr = audio.read(p["file"])
+            x, sr = audio.read(reel.folder / cache[p["shot"]["id"]]["file"])
             x48 = audio.fade(audio.resample(x, sr, SAMPLE_RATE), SAMPLE_RATE)
             last_of_section = n + 1 == len(plan) or plan[n + 1]["shot"]["section"] != p["shot"]["section"]
             pause = TAIL_S if n + 1 == len(plan) else PAUSE_SECTION_S if last_of_section else PAUSE_SHOT_S

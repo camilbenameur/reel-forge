@@ -24,7 +24,7 @@ fixture script, placeholder pictures and beeps: that is the way to try it. Each 
 | `new` | topic, minutes | `brief.md` (add facts and sources here), `state.json` (`mode: long-form`) |
 | `script` | brief | `script.json`: sections of shots (narration + image prompt), sources, title, description, tags |
 | `voice` | script | `voice/shots/*.wav` (one checked take per shot, cached), `voice.wav`, `voice/takes.json` |
-| `images` | script | `images/shot-NNN.png`, `images/manifest.json` |
+| `images` | script | `images/*.png`, `images/manifest.json` (which picture belongs to which shot) |
 | `timeline` | script, takes, manifest | `timeline.json` ([contract](timeline-contract.md#long-form-timeline)) |
 | `render` | timeline, voice | `render.mp4`, `subtitles.srt`, cached `segments/` |
 | `check` | render, timeline | `qa/report.md`, `qa/contact-sheet.jpg` |

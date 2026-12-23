@@ -29,7 +29,7 @@ import numpy as np
 from .. import config, media
 from ..costs import BudgetExceeded
 from ..reel import Reel, ReelError, read_json, write_bytes_atomic, write_json
-from . import geometry
+from . import geometry, reuse
 from . import script as script_mod
 
 log = logging.getLogger("reelforge.longform.images")
@@ -156,7 +156,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
     manifest_path = reel.path("images", "manifest.json")
     manifest = read_json(manifest_path, {}) if manifest_path.exists() and not force else {}
     flat = script_mod.shots(script)
-    todo = []
+    plan = []
     for shot in flat:
         prompt = prompt_of(script, shot)
         try:
@@ -164,9 +164,10 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
         except ImageError as exc:
             raise ReelError(f"images: {exc}") from exc
         key = hashlib.sha256(f"{prov.fingerprint()}|{width}x{height}|{prompt}|{extra}".encode()).hexdigest()
-        file = reel.path("images", f"{shot['id']}.png")
-        if manifest.get(shot["id"], {}).get("key") != key or not file.exists():
-            todo.append((shot, prompt, key, file))
+        plan.append((shot, prompt, key))
+    kept = reuse.kept(manifest, [(shot["id"], key) for shot, _, key in plan], reel.folder)
+    manifest.update(kept)
+    todo = [p for p in plan if p[0]["id"] not in kept]
     estimate = len(todo) * float(prov.cost_usd)
     budget = config.images_budget()
     spent = reel.ledger.total("images")
@@ -175,7 +176,9 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
                              f"cap {budget:.2f} USD (REELFORGE_IMAGES_BUDGET)")
     if todo:
         log.info("images: %d of %d to generate with %s (about %.2f USD)", len(todo), len(flat), prov.name, estimate)
-    for shot, prompt, key, file in todo:
+    for shot, prompt, key in todo:
+        name = reuse.new_file(manifest, shot["id"], key, "images", ".png")
+        file = reel.folder / name
         try:
             details = prov.generate(prompt, file, width=width, height=height, seed=seed_of(shot["id"], prompt)) or {}
         except ImageError as exc:
@@ -184,7 +187,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
             raise ReelError(f"images: {shot['id']}: {str(exc)[:300]}") from exc
         if not file.is_file():
             raise ReelError(f"images: the provider wrote nothing for {shot['id']}")
-        manifest[shot["id"]] = {"key": key, "file": f"images/{shot['id']}.png", "provider": prov.name, "prompt": prompt}
+        manifest[shot["id"]] = {"key": key, "file": name, "provider": prov.name, "prompt": prompt}
         write_json(manifest_path, manifest)            # a crash never loses a paid image
         reel.ledger.add(step="images", type_="images", cost_usd=float(prov.cost_usd), shot=shot["id"], provider=prov.name,
                         **{k: v for k, v in details.items() if isinstance(v, (str, int, float, bool))})
