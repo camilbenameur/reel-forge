@@ -24,7 +24,7 @@ the same commit.
 | `mouth` | `words.json`, audio | `mouth.json` | grapheme-to-shape rules per language, modulated by the audio envelope |
 | `timeline` | all of the above | `timeline.json` | the contract |
 | `render` | `timeline.json` | `render.mp4` | `npx remotion render`, h264 crf 18 |
-| `check` | `render.mp4` | `qa/report.md`, contact sheet | objective errors block `package`; model review is advisory |
+| `check` | `render.mp4` | `qa/report.md`, contact sheet | objective errors stop `continue` / `all` before `package` (not the `package` command); model review is advisory |
 | `package` | script, render | `caption.txt`, `cover.jpg`, `qa/compliance.md` | AI disclosure computed from the reference voice provenance |
 
 Each step is idempotent and skips itself when its output is newer than its inputs; `--force` redoes it. Steps are modules

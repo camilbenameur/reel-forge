@@ -47,7 +47,7 @@ reelforge never publishes anything. Two points always need a person:
 1. **Script review.** `all` stops after `script` so the text can be read and edited before any paid step. `continue`
    revalidates the (possibly hand-edited) script in full before spending anything.
 2. **Render review.** `check` runs objective measurements (dimensions, audio present, frozen frames, empty screens; errors
-   block `package`) and writes a contact sheet to `qa/`. `--review` adds an advisory visual review by a vision model. A person
+   stop `continue` and `all` before `package`; the `package` command run by hand does not look at them) and writes a contact sheet to `qa/`. `--review` adds an advisory visual review by a vision model. A person
    still watches `render.mp4` with sound before posting.
 
 `package` writes `caption.txt` and `cover.jpg` and a `qa/compliance.md` listing what the publisher must tick by hand (AI label,
