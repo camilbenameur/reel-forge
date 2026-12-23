@@ -58,7 +58,8 @@ counted).
 - `--takes N` (or `REELFORGE_VOICE_TAKES`, 3 or 4 suggested on the GPU): N valid takes per block with different seeds; the best
   is kept (lowest word error rate, then highest score). `--rechoose` re-scores cached takes without any GPU call.
 - Every take is checked: silence, duration against word count, silence in the middle, faster-whisper word error rate. A refused
-  take is redone with another seed, up to 4 attempts.
+  take is redone with another seed, up to 4 attempts. If all fail, the least bad take is kept so that it can be heard, its beats
+  are listed in `rejected_beats` (`voice/takes.json`, `status`), and `continue` stops before `align`.
 - Takes are cached under provider, model, reference fingerprint, settings and text.
 
 ## Costs

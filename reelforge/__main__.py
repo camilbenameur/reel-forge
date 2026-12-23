@@ -57,7 +57,11 @@ def continue_(reel: Reel, force_voice: bool = False, provider: str | None = None
     script_mod.load_validated(reel)
     for name, _ in PIPELINE:
         if name == "voice":
-            run_step(name, reel, force_voice, provider=provider, **options)
+            report = run_step(name, reel, force_voice, provider=provider, **options)
+            rejected = (report or {}).get("rejected_beats")
+            if rejected:
+                raise ReelError("voice: take(s) refused by the checks for beat(s) " + ", ".join(map(str, rejected))
+                                + " (numbered from 0): edit their text in script.json, then run `continue` again")
         else:
             result = run_step(name, reel, False)
             if name == "check":
