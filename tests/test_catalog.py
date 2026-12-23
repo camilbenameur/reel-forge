@@ -44,3 +44,16 @@ def test_export_without_any_source_fails_clearly(tmp_path, monkeypatch):
     monkeypatch.setenv("REELFORGE_ROOT", str(tmp_path))
     with pytest.raises(catalog.ReelError, match="catalog export failed"):
         catalog.export()
+
+
+@pytestmark_node
+def test_export_fallback_keeps_the_registry_catalog(tmp_path, monkeypatch):
+    scenes = tmp_path / "studio" / "src" / "scenes"
+    (scenes / "a").mkdir(parents=True)
+    (scenes / "a" / "README.md").write_text("- `step-card` — Numbered step card\n", encoding="utf-8")
+    monkeypatch.setenv("REELFORGE_ROOT", str(tmp_path))
+    before = json.dumps({"version": 1, "source": "registry", "scenes": [{"type": "toggle", "cues": ["beat"]}]})
+    config.paths().catalog.write_text(before, encoding="utf-8")
+    with pytest.raises(catalog.ReelError, match="npm ci"):
+        catalog.export()
+    assert config.paths().catalog.read_text(encoding="utf-8") == before
