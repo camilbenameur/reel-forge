@@ -191,6 +191,16 @@ def test_design_voice(root, fake_voice, tmp_path):
         design_voice.parse_seeds("a,b")
 
 
+@pytest.mark.parametrize("option, env, sent", [(None, None, "en"), (None, "fr", "fr"), ("fr", None, "fr"), ("en", "fr", "en")])
+def test_design_voice_announces_the_language(root, fake_voice, monkeypatch, option, env, sent):
+    if env:
+        monkeypatch.setenv("REELFORGE_LANGUAGE", env)
+    design_voice.run("a calm voice", None, "5", language=option)
+    (job,) = fake_voice.jobs.values()
+    assert job["request"]["language"] == sent
+    assert job["request"]["text"] == (design_voice.DEFAULT_TEXT_FR if sent == "fr" else design_voice.DEFAULT_TEXT)
+
+
 def test_a_replaced_excerpt_is_not_called_invented(root, fake_voice, reference_voice):
     recording = (reference_voice / "reference.wav").read_bytes()
     design_voice.run("a calm voice", None, "5", force=True)

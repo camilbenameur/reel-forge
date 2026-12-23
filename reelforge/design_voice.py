@@ -31,6 +31,8 @@ DEFAULT_DESCRIPTION = ("A warm, clear voice of an adult speaker, mid-range pitch
                        "pace, like a teacher explaining something simple to a friend.")
 DEFAULT_TEXT = ("Most people think making a short video is about the editing. It is not. It is about the first second, the "
                 "promise you make, and whether you keep it before the end.")
+DEFAULT_TEXT_FR = ("On croit souvent qu'une vidéo courte se joue au montage. C'est faux. Tout se joue dans la première seconde, dans la "
+                   "promesse que vous faites, et dans votre façon de la tenir jusqu'à la fin.")
 _DESCRIPTION = re.compile(r"^\s*Description\s*:\s*(.+?)\s*$", re.I | re.M)
 _SEED = re.compile(r"^\s*Seed\s*:\s*(\d+)", re.I | re.M)
 Scorer = Callable[[Path, str], "float | None"]
@@ -91,13 +93,14 @@ def _archive_previous(folder: Path, now: Callable[[], datetime] | None = None) -
 
 def design(description: str | None = None, text: str | None = None, seeds: list[int] | None = None, *, client=None,
            folder: Path | None = None, score: Scorer | None = score_candidate,
-           now: Callable[[], datetime] | None = None, force: bool = False) -> dict:
+           now: Callable[[], datetime] | None = None, force: bool = False, language: str | None = None) -> dict:
     """Write the candidates, choose the best and write reference.wav / .txt / .source. Returns a report (dict).
     ``client``: a VoiceClient (tests: over a fake transport); ``score=None``: take the first candidate.
     An existing reference voice is never replaced without ``force``: every reel's take cache is keyed on it (a new reference
     invalidates the paid takes) and its reference.source / reference.consent may be a hand-written provenance note. With
     ``force`` the previous files are archived in voice-reference/previous/<timestamp>/ first."""
     folder = folder or config.paths().voice_reference
+    language = config.language(language)
     if (folder / "reference.wav").exists() and not force:
         raise ReelError("design-voice: voice-reference/reference.wav already exists; pass --force to replace it "
                         "(the previous files are archived in voice-reference/previous/)")
@@ -106,7 +109,7 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     text_path = folder / "reference.txt"
     if text is None and text_path.is_file():
         text = text_path.read_text(encoding="utf-8")
-    text = (text or DEFAULT_TEXT).strip()
+    text = (text or (DEFAULT_TEXT_FR if language == "fr" else DEFAULT_TEXT)).strip()
     seeds = seeds or list(DEFAULT_SEEDS)
     if client is None:
         from .gpu.voice import VoiceClient
@@ -115,7 +118,7 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
         except (GPUError, costs.BudgetExceeded) as exc:
             raise ReelError(f"design-voice: {exc}") from exc
     try:
-        candidates = client.design(description, text, language="en", seeds=seeds)
+        candidates = client.design(description, text, language=language, seeds=seeds)
     except (GPUError, costs.BudgetExceeded) as exc:
         raise ReelError(f"design-voice: {exc}") from exc
     if not candidates:
@@ -152,6 +155,7 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     return {"candidates": results, "retained": best, "description": description, "archived": archived}
 
 
-def run(description: str | None = None, text: str | None = None, seeds: str | None = None, force: bool = False) -> dict:
+def run(description: str | None = None, text: str | None = None, seeds: str | None = None, force: bool = False,
+        language: str | None = None) -> dict:
     """Entry point of the CLI command."""
-    return design(description, text, parse_seeds(seeds), force=force)
+    return design(description, text, parse_seeds(seeds), force=force, language=language)

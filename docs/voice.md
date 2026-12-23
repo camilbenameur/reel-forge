@@ -29,6 +29,7 @@ Invent a voice (no person cloned):
     python -m reelforge gpu deploy
     python -m reelforge design-voice                       # default description and text
     python -m reelforge design-voice --seeds 11,23,37,41   # 1 to 8 seeds; one candidate per seed
+    python -m reelforge design-voice --language fr         # language of the text (default REELFORGE_LANGUAGE)
     python -m reelforge design-voice --force               # replace; old files go to previous/
 
 Candidates are written to `voice-reference/candidates/`; the best-scoring one becomes the reference. Judge them by ear.
