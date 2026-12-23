@@ -20,6 +20,10 @@ Select with `REELFORGE_VOICE` or `voice --provider`. The default is the provider
 person's voice and says who consented, when, and where the written consent is kept. Without it the caption says "generated
 voice" and never claims a consent. Audio is never committed.
 
+To use a real person's voice after an invented one, move `reference.source` away with the old excerpt: it is what makes the
+caption say "AI-invented voice". A `reference.source` written by `design-voice` carries the hash of its `reference.wav` and is
+ignored once that file is replaced; one without a hash is trusted.
+
 Invent a voice (no person cloned):
 
     python -m reelforge gpu deploy

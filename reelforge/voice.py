@@ -309,7 +309,8 @@ def _requests_to_prefetch(plan: list[dict], cache: dict, reel: Reel, multi: bool
 
 
 def reference_warning() -> str | None:
-    if not (config.paths().voice_reference / "reference.source").is_file():
+    from .package import reference_kind
+    if reference_kind() != "invented":
         return None
     return ("INVENTED reference voice (Qwen3 VoiceDesign, see voice-reference/reference.source): no person is cloned; "
             "replace it with another reference before publishing if a specific voice is wanted")

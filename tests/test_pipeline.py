@@ -191,6 +191,16 @@ def test_design_voice(root, fake_voice, tmp_path):
         design_voice.parse_seeds("a,b")
 
 
+def test_a_replaced_excerpt_is_not_called_invented(root, fake_voice, reference_voice):
+    recording = (reference_voice / "reference.wav").read_bytes()
+    design_voice.run("a calm voice", None, "5", force=True)
+    assert package.reference_kind() == "invented" and voice.reference_warning()
+    (reference_voice / "reference.wav").write_bytes(recording)         # someone's recording, the old reference.source stays
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
+    (reference_voice / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    assert package.reference_kind() == "cloned"
+
+
 def test_design_voice_never_overwrites_a_reference_without_force(root, fake_voice):
     folder = root / "voice-reference"
     folder.mkdir()

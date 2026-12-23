@@ -10,6 +10,10 @@ Files, all written next to each other:
 - `reference.consent`: only for a real person's voice: a short note saying who consented, when, and where the written consent
   is kept. Without it the caption says "generated voice" and never claims a consent.
 
+To use a real person's voice after an invented one, move `reference.source` away with the old excerpt: it is what makes the
+caption say "AI-invented voice". A `reference.source` written by `design-voice` carries the hash of its `reference.wav` and is
+ignored once that file is replaced; one without a hash is trusted.
+
 Get a reference with no person cloned:
 
     python -m reelforge design-voice                 # needs the GPU provider credentials and a deployed app (python -m reelforge gpu deploy)
