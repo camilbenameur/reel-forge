@@ -11,7 +11,7 @@ import subprocess
 import pytest
 
 from reelforge import __main__ as cli
-from reelforge import config, media, providers
+from reelforge import audio, config, media, providers, voice
 from reelforge.costs import BudgetExceeded
 from reelforge.longform import cli as lf_cli
 from reelforge.longform import images, render, timeline
@@ -196,6 +196,28 @@ def test_voice_with_the_gpu_provider_on_a_fake_transport(root, reference_voice, 
     lf_voice.run(reel, provider="gpu", force=True)
     assert len(fake_voice.jobs) == 2                            # --force pays again
     assert reel.ledger.total("gpu") > 0
+
+
+def test_paid_takes_survive_a_gpu_run_that_failed_halfway(root, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    script = edit(SMALL, lambda s: s["sections"][0].update(shots=s["sections"][0]["shots"][:1]))
+    reel = tiny_reel(root, script)
+    fake_whisper.texts = [lf_voice.spoken(sh["narration"], "en") for sh in lf_script.shots(script)]
+    take, calls = voice._take, []
+
+    def failing_second(prov, text, language):
+        calls.append(text)
+        if len(calls) == 2:
+            raise audio.AudioError("job failed")
+        return take(prov, text, language)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(voice, "_take", failing_second)
+        with pytest.raises(ReelError, match="job failed"):
+            lf_voice.run(reel, provider="gpu")
+    paid = reel.path("voice", "shots", f"{lf_script.shots(script)[0]['id']}.wav")
+    bought = paid.read_bytes()
+    assert lf_voice.run(reel)["provider"] == "gpu"              # no provider named: the take already paid for is reused
+    assert paid.read_bytes() == bought
 
 
 def test_estimate_spends_nothing_and_never_refuses_the_stub(root, monkeypatch):

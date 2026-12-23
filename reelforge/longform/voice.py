@@ -75,6 +75,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
                 audio.write(p["file"], x, sr)
                 cache[p["shot"]["id"]] = {"key": p["key"], "info": info}
                 write_json(cache_path, cache)          # a crash never loses a paid take
+                if prov.name == "gpu":                 # nor does a later run without a provider put beeps over it
+                    reel.update_state(voice={**(reel.state.get("voice") or {}), "provider": prov.name})
         pieces, entries, t = [], [], 0.0
         for n, p in enumerate(plan):
             x, sr = audio.read(p["file"])
