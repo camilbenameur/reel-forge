@@ -143,6 +143,22 @@ def test_render_check_package(aligned, root, monkeypatch):
     assert aligned.path("qa", "compliance.md").exists()
 
 
+def test_visual_review_is_advisory(made_script, monkeypatch):
+    made_script.path("render.mp4").write_bytes(b"video")
+    monkeypatch.setattr(check, "probe", lambda video: {})
+    monkeypatch.setattr(check, "check_technical", lambda info, res: None)
+    monkeypatch.setattr(check.media, "measure_loudness", lambda video: None)
+    monkeypatch.setattr(check, "analysis_frames", lambda video: [])
+    monkeypatch.setattr(check, "frozen_runs", lambda frames, threshold: [])
+    monkeypatch.setattr(check, "empty_runs", lambda frames: [])
+    monkeypatch.setattr(check, "contact_sheet", lambda video, output: 40)
+    monkeypatch.setattr(check, "visual_review", lambda reel, sheet: {
+        "verdict": "needs_fixes", "problems": [{"second": 3, "severity": "blocking", "description": "text cut off"}]})
+    res = check.run(made_script, review=True)
+    assert res.errors == []
+    assert "visual review (~3 s, blocking): text cut off" in res.warnings
+
+
 def test_check_detects_frozen_and_empty():
     import numpy as np
     frames = np.zeros((60, 96, 54), dtype=np.uint8)
