@@ -327,6 +327,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         prov = choose(provider, language=language, reel_dir=reel.folder)
     except ProviderError as exc:
         raise ReelError(f"voice: {exc}") from exc
+    if force:
+        prov.forget()
     settings = prov.settings()
     # everything that changes the audio (provider, model, reference, batch, sampling): key of the take cache and of the skip
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
@@ -445,5 +447,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         report["warning"] = warning
     reel.write(report, "voice", "takes.json")
     reel.mark(output, reel.path("script.json"))
+    prov.forget()                    # every take is recorded: the raw copies kept for a resumed run are no longer needed
     reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_beats": report["rejected_beats"]})
     return report

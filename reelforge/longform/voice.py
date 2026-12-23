@@ -45,6 +45,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
         prov = choose(provider, language=language, reel_dir=reel.folder)
     except ProviderError as exc:
         raise ReelError(f"voice: {exc}") from exc
+    if force:
+        prov.forget()
     settings = prov.settings()
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
     if not force and reel.is_fresh(output, reel.path("script.json")) and takes_path.exists():
@@ -73,7 +75,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
                 x, sr, info, _ = short_voice._take(prov, p["text"], language)
                 audio.write(p["file"], x, sr)
                 cache[p["shot"]["id"]] = {"key": p["key"], "info": info}
-                write_json(cache_path, cache)          # a crash never loses a paid take
+                write_json(cache_path, cache)
         pieces, entries, t = [], [], 0.0
         for n, p in enumerate(plan):
             x, sr = audio.read(p["file"])
@@ -97,6 +99,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
               "rejected_shots": [e["id"] for e in entries if not e["ok"]], "shots": entries}
     reel.write(report, "voice", "takes.json")
     reel.mark(output, reel.path("script.json"))
+    prov.forget()                    # every take is recorded: the raw copies kept for a resumed run are no longer needed
     reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_shots": report["rejected_shots"]})
     return report
 

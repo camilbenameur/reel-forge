@@ -193,6 +193,23 @@ def test_voice_with_the_gpu_provider_on_a_fake_transport(root, reference_voice, 
     assert reel.ledger.total("gpu") > 0
 
 
+def test_paid_takes_survive_a_run_stopped_during_the_checks(root, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    from reelforge import recognition
+    reel = tiny_reel(root)
+    fake_whisper.texts = [lf_voice.spoken(sh["narration"], "en") for sh in lf_script.shots(SMALL)]
+
+    def interrupted(*args, **kw):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as m:
+        m.setattr(recognition, "local_engine", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            lf_voice.run(reel, provider="gpu")
+    assert len(fake_voice.jobs) == 1                            # the three takes are paid for, none is checked yet
+    report = lf_voice.run(reel, provider="gpu")
+    assert report["rejected_shots"] == [] and len(fake_voice.jobs) == 1          # resumed without buying them again
+    assert not reel.path("voice", "raw").exists()               # step complete: the raw copies are gone
+
+
 # --- images ---------------------------------------------------------------------------------------------------------------------
 
 class PaidImages:
