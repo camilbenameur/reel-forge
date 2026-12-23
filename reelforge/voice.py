@@ -330,14 +330,19 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     settings = prov.settings()
     # everything that changes the audio (provider, model, reference, batch, sampling): key of the take cache and of the skip
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
+    try:
+        mode = config.voice_split(split, prov.default_split)
+        block_max = config.voice_block_max() if mode == "continuous" else None
+    except config.ConfigError as exc:
+        raise ReelError(f"voice: {exc}") from exc
     if not force and not rechoose and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
         previous = reel.read("voice", "takes.json")
-        if n_takes <= previous.get("takes_requested", 1) and previous.get("fingerprint") == fingerprint:
+        same_split = previous.get("split") == mode and previous.get("block_max", block_max) == block_max  # not in older reports
+        if n_takes <= previous.get("takes_requested", 1) and previous.get("fingerprint") == fingerprint and same_split:
             log.info("voice.wav is up to date: skipped")
             return previous
     script = load_validated(reel)
     try:
-        mode = config.voice_split(split, prov.default_split)
         multi = mode == "continuous" and prov.multi_take and (n_takes > 1 or rechoose)
         if rechoose and not multi:
             raise ReelError("voice --rechoose: only in continuous split with a multi-take provider (gpu)")
@@ -347,7 +352,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         scorer = score or score_take
         spoken_beats = [base.spoken_text(b["text"], language) for b in script["beats"]]
         if mode == "continuous":
-            groups = group_beats(spoken_beats, config.voice_block_max())
+            groups = group_beats(spoken_beats, block_max)
             pause = PAUSE_BLOCKS_S
         else:
             groups = [[i] for i in range(len(spoken_beats))]
@@ -441,8 +446,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         final_duration = audio.duration(*audio.read(output))
     except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded) as exc:
         raise ReelError(f"voice: {exc}") from exc
-    report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "split": mode, "language": language,
-              "takes_requested": n_takes, "pause_beats": PAUSE_BEATS_S if mode == "beat" else None,
+    report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "split": mode, "block_max": block_max,
+              "language": language, "takes_requested": n_takes, "pause_beats": PAUSE_BEATS_S if mode == "beat" else None,
               "pause_blocks": PAUSE_BLOCKS_S if mode == "continuous" else None, "duration": round(final_duration, 4),
               "raw_duration": round(t, 4), "lufs_target": LUFS, "sample_rate": SAMPLE_RATE,
               "rejected_beats": [p["index"] for p in beat_entries if not p["ok"]], "blocks": blocks, "beats": beat_entries}
