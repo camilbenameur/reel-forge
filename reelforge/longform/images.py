@@ -177,7 +177,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
             continue
         file = reel.path("images", f"{shot['id'] if isinstance(prov, FileImages) else key[:20]}.png")
         if not force and not isinstance(prov, FileImages) and file.exists():        # made earlier, for a script or provider now back
-            manifest[shot["id"]] = {"key": key, "file": f"images/{file.name}", "provider": prov.name, "prompt": prompt}
+            manifest[shot["id"]] = {"key": key, "file": f"images/{file.name}", "provider": prov.name, "prompt": prompt,
+                                    "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
             continue
         todo.append((shot, prompt, key, file))
     estimate = len(todo) * float(prov.cost_usd)
@@ -201,7 +202,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
         if not partial.is_file():
             raise ReelError(f"images: the provider wrote nothing for {shot['id']}")
         partial.replace(file)                          # under its final name, a picture is always complete
-        manifest[shot["id"]] = {"key": key, "file": f"images/{file.name}", "provider": prov.name, "prompt": prompt}
+        manifest[shot["id"]] = {"key": key, "file": f"images/{file.name}", "provider": prov.name, "prompt": prompt,
+                                "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}      # a new picture changes the manifest
         write_json(manifest_path, {**previous, **manifest})            # a crash never loses a paid image
         reel.ledger.add(step="images", type_="images", cost_usd=float(prov.cost_usd), shot=shot["id"], provider=prov.name,
                         **{k: v for k, v in details.items() if isinstance(v, (str, int, float, bool))})

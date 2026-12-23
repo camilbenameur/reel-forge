@@ -296,6 +296,30 @@ def test_inserted_shot_is_the_only_image_paid(root, monkeypatch):
     assert len(PaidImages.made) == 4
 
 
+class ChangingImages(PaidImages):
+    """A backend that is not deterministic: every call gives another picture."""
+
+    cost_usd = 0.0
+    calls = 0
+
+    def generate(self, prompt, out_png, *, width, height, seed):
+        ChangingImages.calls += 1
+        return super().generate(f"{prompt} {ChangingImages.calls}", out_png, width=width, height=height, seed=seed)
+
+
+def test_forced_images_make_the_render_stale(root):
+    reel = tiny_reel(root)
+    name = f"{__name__}:ChangingImages"
+    images.run(reel, provider=name)
+    manifest, out = reel.path("images", "manifest.json"), reel.path("render.mp4")
+    out.write_bytes(b"video")
+    reel.mark(out, manifest)
+    images.run(reel, provider=name)
+    assert reel.is_fresh(out, manifest)
+    images.run(reel, provider=name, force=True)
+    assert not reel.is_fresh(out, manifest)
+
+
 def test_images_style_is_appended_and_prompts_differ_per_shot(root):
     reel = tiny_reel(root)
     manifest = images.run(reel)
