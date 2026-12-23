@@ -244,6 +244,17 @@ def test_voice_failed_force_keeps_the_other_takes_and_is_resumed(root, synth_cal
     assert len(synth_calls) == 4 and reel.is_fresh(reel.path("voice.wav"), reel.path("script.json"))
 
 
+def test_long_voice_without_provider_keeps_the_gpu_voice(root, reference_voice, fake_voice, fake_whisper):
+    reel = tiny_reel(root)
+    fake_whisper.texts = [lf_voice.spoken(sh["narration"], "en") for sh in lf_script.shots(SMALL)]
+    lf_voice.run(reel, provider="gpu")
+    paid = reel.path("voice.wav").read_bytes()
+    assert lf_voice.run(reel)["provider"] == "gpu"
+    with pytest.raises(ReelError, match="made with gpu"):
+        lf_voice.run(reel, force=True)
+    assert reel.path("voice.wav").read_bytes() == paid
+
+
 def test_voice_section_pause(root):
     reel = tiny_reel(root)
     shots = lf_voice.run(reel)["shots"]
@@ -413,6 +424,21 @@ def test_files_provider_uses_supplied_pictures(root):
     images.StubImages().generate("replaced", folder / "shot-002.png", width=400, height=400, seed=99)
     images.run(reel, provider="files")
     assert reel.state["images"]["generated"] == 1                          # only the replaced picture is redone
+
+
+def test_images_without_provider_are_never_replaced_by_placeholders(root, monkeypatch):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "3")
+    reel = tiny_reel(root)
+    name = f"{__name__}:PaidImages"
+    paid = images.run(reel, provider=name)
+    assert images.run(reel) == paid
+    with pytest.raises(ReelError, match="made with paid"):
+        images.run(reel, force=True)
+    reel.write(INSERTED, "script.json")
+    with pytest.raises(ReelError, match="made with paid"):
+        images.run(reel)
+    assert reel.read("images", "manifest.json") == paid
+    assert {e["provider"] for e in images.run(reel, provider="stub").values()} == {"stub"}
 
 
 def test_png_encoder_round_trip(tmp_path):

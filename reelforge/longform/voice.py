@@ -51,6 +51,8 @@ def _load_cache(path) -> dict:
 
 
 def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
+    if kept := short_voice.paid_voice(reel, provider, redo=force):
+        return kept
     output, takes_path = reel.path("voice.wav"), reel.path("voice", "takes.json")
     language = reel.language
     try:

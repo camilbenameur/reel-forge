@@ -50,6 +50,10 @@ chapter in the description.
 
 `REELFORGE_IMAGES` or `--image-provider`:
 
+With neither, `stub` never replaces pictures made by another provider: they are kept while they still match the script,
+and the step refuses otherwise. The voice follows the same rule (`REELFORGE_VOICE`, `--voice-provider`). Name `stub` to replace
+them.
+
 - `stub`: deterministic placeholder gradients (free). For pacing and tests.
 - `files`: pictures you supply in `<reel>/images-in/shot-001.png` (also `.jpg`, `.webp`), scaled and cropped to the video size.
 - `package.module:Class`: your own backend. The class is created with the reel, `Class(reel)`, and implements

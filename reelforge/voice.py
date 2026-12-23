@@ -29,6 +29,7 @@ takes.json: one ``beats`` element per beat with its real ``start``/``duration`` 
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -314,12 +315,28 @@ def reference_warning() -> str | None:
             "replace it with another reference before publishing if a specific voice is wanted")
 
 
+def paid_voice(reel: Reel, provider: str | None, redo: bool) -> dict | None:
+    """Without the provider option nor REELFORGE_VOICE, the stub is only a fallback: it never replaces a voice made by another
+    provider. Returns that voice's report while it still matches the script (and no ``redo`` is asked), else refuses; None
+    when the step can go on."""
+    made = (reel.state.get("voice") or {}).get("provider")
+    if (provider or os.environ.get("REELFORGE_VOICE", "").strip()) or made in (None, "stub") or not reel.exists("voice.wav"):
+        return None
+    if not redo and reel.exists("voice", "takes.json") and reel.is_fresh(reel.path("voice.wav"), reel.path("script.json")):
+        log.info("voice.wav was made with %s and no provider is asked: kept", made)
+        return reel.read("voice", "takes.json")
+    raise ReelError(f"voice: this reel's voice was made with {made} and no provider is asked: ask for {made} again "
+                    "(provider option or REELFORGE_VOICE), or for stub to replace it with beeps")
+
+
 # --- the step ----------------------------------------------------------------------------------------------------------------------------
 
 def run(reel: Reel, force: bool = False, provider: str | None = None, split: str | None = None, takes: int | None = None,
         rechoose: bool = False, score: Score | None = None) -> dict:
     """``takes``: N takes per block (default REELFORGE_VOICE_TAKES, else 1). ``rechoose``: re-score the cached takes and
     reassemble, with no synthesis (no GPU). ``score``: function (wav, text) -> {"score", "wer"} (default: ``score_take``)."""
+    if kept := paid_voice(reel, provider, redo=force or rechoose or split is not None or takes is not None):
+        return kept
     output = reel.path("voice.wav")
     n_takes = config.voice_takes(takes)
     language = reel.language

@@ -65,6 +65,22 @@ def test_gpu_voice_one_call_for_all_takes(made_script, reference_voice, fake_voi
     assert len(fake_voice.jobs) == before
 
 
+def test_no_provider_never_replaces_a_paid_voice_with_the_stub(made_script, reference_voice, fake_voice, fake_whisper):
+    fake_whisper.texts = spoken_blocks(made_script)
+    voice.run(made_script, provider="gpu")
+    paid, jobs = made_script.path("voice.wav").read_bytes(), len(fake_voice.jobs)
+    assert voice.run(made_script)["provider"] == "gpu"
+    with pytest.raises(ReelError, match="made with gpu"):
+        voice.run(made_script, force=True)
+    script = script_mod.load(made_script)
+    script["beats"][0]["text"] += " Really."
+    made_script.write(script, "script.json")
+    with pytest.raises(ReelError, match="made with gpu"):
+        voice.run(made_script)
+    assert made_script.path("voice.wav").read_bytes() == paid and len(fake_voice.jobs) == jobs
+    assert voice.run(made_script, provider="stub")["provider"] == "stub"
+
+
 def test_split_change_redoes_the_voice(made_script, monkeypatch):
     assert voice.run(made_script, split="continuous")["split"] == "continuous"
     assert voice.run(made_script, split="beat")["split"] == "beat"

@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import logging
+import os
 import re
 import struct
 import zlib
@@ -148,6 +149,26 @@ def seed_of(shot_id: str, prompt: str) -> int:
     return int.from_bytes(hashlib.sha256(f"{shot_id}\0{prompt}".encode()).digest()[:4], "big") & 0x7FFFFFFF
 
 
+def paid_images(reel: Reel, script: dict[str, Any], previous: dict, redo: bool) -> dict[str, Any] | None:
+    """Without the provider option nor REELFORGE_IMAGES, the stub is only a fallback: it never replaces the pictures of another
+    provider. Returns the manifest while it still covers every shot with them (and no ``redo`` is asked), else refuses; None
+    when the step can go on."""
+    made = sorted({e["provider"] for e in previous.values() if e.get("provider", "stub") != "stub"})
+    if os.environ.get("REELFORGE_IMAGES", "").strip() or not made:
+        return None
+    kept = {}
+    for shot in script_mod.shots(script):
+        entry = previous.get(shot["id"], {})
+        if (entry.get("provider") in made and entry.get("prompt") == prompt_of(script, shot)
+                and reel.path(entry["file"]).exists()):
+            kept[shot["id"]] = entry
+    if not redo and len(kept) == len(script_mod.shots(script)):
+        log.info("images were made with %s and no provider is asked: kept", ", ".join(made))
+        return kept
+    raise ReelError(f"images: this reel's pictures were made with {', '.join(made)} and no provider is asked: ask for that "
+                    "provider again (provider option or REELFORGE_IMAGES), or for stub to replace them with placeholders")
+
+
 def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[str, Any]:
     script = script_mod.load_validated(reel)
     geo = geometry(reel)
@@ -156,6 +177,10 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
     prov = get_provider(name, reel)
     manifest_path = reel.path("images", "manifest.json")
     previous = read_json(manifest_path, {}) if manifest_path.exists() else {}
+    if not provider and (kept := paid_images(reel, script, previous, redo=force)):
+        if kept != previous:
+            write_json(manifest_path, kept)
+        return kept
     by_key = {entry["key"]: entry for entry in previous.values()}
     manifest = {}
     seen: dict[str, int] = {}
