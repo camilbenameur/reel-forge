@@ -214,6 +214,14 @@ def test_cli_all_with_approval_stub(root, capsys, monkeypatch):
     assert "[x] package" in out
 
 
+def test_continue_stops_on_a_refused_voice_take(made_script, reference_voice, fake_voice, fake_whisper):
+    fake_whisper.fixed = [Word("nonsense", 0, 1), Word("words", 1, 2)]
+    for _ in range(2):                                                      # the second run finds voice.wav up to date
+        with pytest.raises(ReelError, match=r"voice: .*beats\[0\]"):
+            cli.continue_(made_script, provider="gpu")
+        assert made_script.path("voice.wav").exists() and not made_script.path("words.json").exists()
+
+
 def test_provenance_files_without_an_excerpt_claim_nothing(root):
     folder = root / "voice-reference"
     folder.mkdir(exist_ok=True)

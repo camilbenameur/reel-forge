@@ -1,7 +1,8 @@
 """Command line: ``python -m reelforge <command>``. Every step is idempotent (``--force`` redoes it).
 
 Steps from ``voice`` to ``package`` are provided by modules ``reelforge.<step>`` exposing ``run(reel, force=False)``.
-``check`` errors are blocking: ``continue`` / ``all`` stop before ``package`` and the ``check`` command exits non-zero.
+``check`` errors are blocking: ``continue`` / ``all`` stop before ``package`` and the ``check`` command exits non-zero. They also
+stop right after ``voice`` when a beat has no valid take.
 """
 
 from __future__ import annotations
@@ -57,7 +58,11 @@ def continue_(reel: Reel, force_voice: bool = False, provider: str | None = None
     script_mod.load_validated(reel)
     for name, _ in PIPELINE:
         if name == "voice":
-            run_step(name, reel, force_voice, provider=provider, **options)
+            report = run_step(name, reel, force_voice, provider=provider, **options)
+            rejected = (report or {}).get("rejected_beats")
+            if rejected:
+                raise ReelError("voice: take(s) refused by the checks for beat(s) " + ", ".join(f"beats[{i}]" for i in rejected)
+                                + ": edit their text in script.json, or run `continue --force-voice` for new takes")
         else:
             result = run_step(name, reel, False)
             if name == "check":
