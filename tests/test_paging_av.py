@@ -105,8 +105,11 @@ def test_reel_ends_half_a_second_after_the_last_word():
                          "expression": "smile"}]}
     words = _timed([(0, "One two three four.")])
     tl = timeline.build("t", script, {"duration": words[-1]["end"] + 0.9, "beats": [{"start": 0.0, "end": words[-1]["end"] + 0.9}],
-                                      "words": words}, {"keys": [{"t": 0.0, "shape": "X"}]}, None)
+                                      "words": words},
+                        {"keys": [{"t": 0.0, "shape": "X"}, {"t": words[-1]["end"] + 0.7, "shape": "B"}]}, None)
     assert abs(tl["durationInFrames"] / 30 - (words[-1]["end"] + timeline.TAIL_S)) < 1 / 30 + 1e-6
+    # the voice file is longer than the reel: what goes past the end is cut, the timeline is not refused
+    assert timeline.validate(tl) == []
 
 
 # --- fix_av ------------------------------------------------------------------------------------------------------------------

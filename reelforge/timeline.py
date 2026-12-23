@@ -539,7 +539,7 @@ def build(name: str, script: dict, words_json: dict, mouth_json: dict, audio_rel
     for a, b in zip(scenes, scenes[1:]):
         a["end"] = b["start"]
     scenes[0]["start"] = 0.0
-    scenes[-1]["end"] = max(scenes[-1]["end"], reel_end)
+    scenes[-1]["end"] = reel_end
     _snap_pages_to_cuts(captions, [s["start"] for s in scenes[1:]], words_in)
     # Tail: the mascot keeps its pose and winks right after the last word.
     if poses and poses[-1]["expression"] != "wink":
@@ -548,7 +548,8 @@ def build(name: str, script: dict, words_json: dict, mouth_json: dict, audio_rel
         "version": VERSION, "fps": fps, "width": config.WIDTH, "height": config.HEIGHT, "durationInFrames": total_frames,
         "theme": "paper", "language": language, "audio": audio_rel, "words": words, "captions": captions,
         "sections": sections, "scenes": scenes,
-        "avatar": {"visible": True, "poses": poses, "mouth": [{"t": k["t"], "shape": k["shape"]} for k in mouth_json["keys"]],
+        "avatar": {"visible": True, "poses": poses,
+                   "mouth": [{"t": k["t"], "shape": k["shape"]} for k in mouth_json["keys"] if k["t"] <= reel_end],
                    "seed": _seed(name)},
     }
 
