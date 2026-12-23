@@ -51,7 +51,7 @@ def estimate(reel: Reel, image_provider: str | None = None) -> str:
     cost = report.shots * float(prov.cost_usd)
     cap = "no cap" if budget is None else f"cap {budget:.2f} USD"
     return "\n".join([f"{report.shots} shots, {report.word_count} words, about {report.estimated_duration / 60:.1f} min of speech",
-                      f"voice: {step_provider(reel, None)} (GPU voice is billed by compute time: `python -m reelforge gpu costs`)",
+                      f"voice: {step_provider(reel, None, force=True)} (GPU voice is billed by compute time: `python -m reelforge gpu costs`)",
                       f"images: {prov.name}, up to {report.shots} x {prov.cost_usd:g} = {cost:.2f} USD ({cap})"])
 
 

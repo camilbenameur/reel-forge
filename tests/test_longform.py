@@ -198,6 +198,14 @@ def test_voice_with_the_gpu_provider_on_a_fake_transport(root, reference_voice, 
     assert reel.ledger.total("gpu") > 0
 
 
+def test_estimate_spends_nothing_and_never_refuses_the_stub(root, monkeypatch):
+    reel = tiny_reel(root)
+    reel.update_state(voice={"provider": "gpu"})
+    assert "voice: gpu" in lf_cli.estimate(reel)
+    monkeypatch.setenv("REELFORGE_VOICE", "stub")
+    assert "voice: stub" in lf_cli.estimate(reel)
+
+
 # --- images ---------------------------------------------------------------------------------------------------------------------
 
 class PaidImages:
