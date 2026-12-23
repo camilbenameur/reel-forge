@@ -163,6 +163,10 @@ def run(reel: Reel, force: bool = False, review: bool = False, frozen_threshold:
     res = Result()
     info = probe(video)
     check_technical(info, res)
+    rejected = reel.read("voice", "takes.json").get("rejected_beats") if reel.exists("voice", "takes.json") else None
+    if rejected:
+        res.warnings.append("voice: no take passed the checks (" + ", ".join(f"beats/{i}" for i in rejected)
+                            + "): the least bad one was kept, listen to it")
     try:
         loud = media.measure_loudness(video)
     except media.MediaError:
