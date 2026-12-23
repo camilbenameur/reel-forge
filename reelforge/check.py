@@ -187,8 +187,8 @@ def run(reel: Reel, force: bool = False, review: bool = False, frozen_threshold:
         try:
             review_result = visual_review(reel, sheet)
             for p in review_result.get("problems", []):
-                msg = f"visual review (~{p.get('second', '?')} s): {p.get('description', '')}"
-                (res.errors if p.get("severity") == "blocking" else res.warnings).append(msg)
+                severity = "blocking, " if p.get("severity") == "blocking" else ""
+                res.warnings.append(f"visual review ({severity}~{p.get('second', '?')} s): {p.get('description', '')}")
         except LLMError as exc:
             res.warnings.append(f"visual review unavailable: {exc}")
     write_report(reel, res, review_result)
