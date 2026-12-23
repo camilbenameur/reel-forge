@@ -347,7 +347,7 @@ def estimate(gpu: str, compute_s: float, factor: float = BILLING_FACTOR) -> floa
 COLD_START_S = 150.0
 IDLE_S = 90.0
 MAX_WORKERS = 2
-COMPUTE_S_PER_SEGMENT = 8.0          # measured: ~5 s per 10 s take on a 4090, rounded up
+COMPUTE_S_PER_SEGMENT = 17.0         # measured on a 4090: 67 s for 4 takes one by one (20 s batched), rounded up
 COMPUTE_S_PER_JOB = 10.0             # model warm-up inside a job
 
 

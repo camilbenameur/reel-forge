@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from reelforge import costs
+from reelforge import costs, providers
 from reelforge.gpu import __main__ as gpu_cli
 from reelforge.gpu.providers import runpod as rp_mod
 from reelforge.gpu import voice as gv
@@ -369,6 +369,23 @@ def test_clone_defaults_to_english_and_batch_from_env(tmp_path, monkeypatch):
     monkeypatch.setenv("REELFORGE_VOICE_BATCH", "2")
     gv.VoiceClient(c).clone([gv.Segment("hello again")], ref)
     assert list(fake.jobs.values())[1]["request"]["batch"] == 2
+
+
+def test_prefetched_takes_follow_the_batch_setting(tmp_path, monkeypatch):
+    fake, c = make()
+    write_reference(tmp_path)
+    prov = providers.GPUVoice(client=gv.VoiceClient(c), reference_dir=tmp_path)
+    prov.prefetch([("first block", 0), ("second block", 0)])
+    assert next(iter(fake.jobs.values()))["request"]["batch"] == 1         # setting unset: one take per text, one by one
+    monkeypatch.setenv("REELFORGE_VOICE_BATCH", "4")
+    prov.prefetch([("third block", 0), ("fourth block", 0)])
+    assert list(fake.jobs.values())[1]["request"]["batch"] == 4
+
+
+def test_the_plan_estimate_covers_takes_generated_one_by_one():
+    seconds = 30 * 67.0 / 4                          # measured: 4 takes one by one in 67 s (docs/voice.md)
+    fixed = 2 * (rp_mod.COLD_START_S + rp_mod.IDLE_S)       # two workers
+    assert RunPodProvider.plan_estimate(3, 30) > rp_mod.estimate("?", fixed + seconds, factor=1.0)
 
 
 def test_clone_flags_run_on_and_dropped_takes(tmp_path):

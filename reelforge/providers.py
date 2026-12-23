@@ -203,7 +203,7 @@ class GPUVoice(VoiceProvider):
                 raise ProviderError(str(exc)) from exc
         return self._client
 
-    def _clone(self, segments, batch: int):
+    def _clone(self, segments, batch: int | None):
         try:
             return self._voice_client().clone(segments, self.reference, language=self.language, batch=batch)
         except (GPUError, costs.BudgetExceeded) as exc:
@@ -216,16 +216,19 @@ class GPUVoice(VoiceProvider):
     # --- synthesis ---
     def prefetch(self, requests: list[tuple[str, int]]) -> None:
         """One single ``clone`` request for all the takes (text, attempt): takes of the same text are neighbours (batch =
-        their number), several texts share the call. Results wait, in memory and on disk, until ``synthesize`` asks for them."""
+        their number, unless REELFORGE_VOICE_BATCH is set), several texts share the call. Results wait, in memory and on disk,
+        until ``synthesize`` asks for them."""
         fresh = [r for r in dict.fromkeys(requests) if r not in self._memory and not self._recall(*r)]
         if not fresh:
             return
         by_text: dict[str, list[int]] = {}
         for text, attempt in fresh:
             by_text.setdefault(text, []).append(attempt)
-        batch = max(len(v) for v in by_text.values())
+        # REELFORGE_VOICE_BATCH, when set, is applied by the client (None); unset, the takes of one text make the batch
+        batch = None if os.environ.get("REELFORGE_VOICE_BATCH") else max(len(v) for v in by_text.values())
         order = [(t, a) for t, attempts in by_text.items() for a in attempts]
-        log.info("GPU voice: %d take(s) of %d text(s) in one call (batch %d)", len(order), len(by_text), batch)
+        log.info("GPU voice: %d take(s) of %d text(s) in one call (batch %s)", len(order), len(by_text),
+                 batch or "from REELFORGE_VOICE_BATCH")
         takes = self._clone([self._segment(t, a) for t, a in order], batch)
         for (text, attempt), take in zip(order, takes):
             self._keep(text, attempt, take)
