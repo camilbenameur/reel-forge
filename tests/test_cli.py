@@ -112,3 +112,24 @@ def test_secrets_loaded_at_cli_start_not_import(root, capsys, monkeypatch):
     (root / ".env").write_text("REELFORGE_LANGUAGE=fr\n")
     run(capsys, "new", "Topic")
     assert json.loads(next((root / "reels").iterdir()).joinpath("state.json").read_text())["language"] == "fr"
+
+
+def test_sigterm_cancels_the_gpu_jobs_in_flight(root, capsys, monkeypatch):
+    import os
+    import signal
+
+    from reelforge.gpu.providers.runpod_fake import FakeRunPod, client
+    from reelforge.testing import voice_output
+    fake, journaled = FakeRunPod(voice_output, stuck=True), []
+    provider = client(fake, journal=lambda function, res: journaled.append(res.job))
+    provider._sleep = lambda s: os.kill(os.getpid(), signal.SIGTERM)
+    run(capsys, "new", "Topic")
+    monkeypatch.setattr(cli, "run_step", lambda *a, **k: provider.call_many("voice", [{"segments": [{"text": "a"}]}] * 2))
+    # without the handler of the CLI, the signal would kill the test process: this one only makes the failure visible
+    default = signal.signal(signal.SIGTERM, lambda *a: (_ for _ in ()).throw(AssertionError("SIGTERM not handled")))
+    try:
+        code, _, err = run(capsys, "voice", "topic")
+    finally:
+        signal.signal(signal.SIGTERM, default)
+    assert code == 143 and "terminated" in err
+    assert sorted(fake.cancelled) == ["job-0", "job-1"] == sorted(journaled)
