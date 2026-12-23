@@ -172,6 +172,32 @@ def test_voice_one_take_per_shot_and_cache(root, synth_calls):
     assert len(synth_calls) == 7                                # --force redoes every take
 
 
+def test_voice_inserted_shot_is_the_only_one_paid(root, synth_calls):
+    reel = tiny_reel(root)
+    lf_voice.run(reel)
+    new = {"narration": "A brand new opening shot goes here.", "image_prompt": "A blank page"}
+    reel.write(edit(SMALL, lambda s: s["sections"][0]["shots"].insert(0, new)), "script.json")
+    report = lf_voice.run(reel)
+    assert len(synth_calls) == 4 and synth_calls[-1].startswith("A brand new opening")
+    assert [s["id"] for s in report["shots"]] == ["shot-001", "shot-002", "shot-003", "shot-004"]
+
+
+def test_voice_takes_named_after_the_shot_are_still_found(root, synth_calls):
+    reel = tiny_reel(root)
+    lf_voice.run(reel)
+    folder = reel.path("voice", "shots")                        # layout of the reels made before content names
+    cache = json.loads((folder / "cache.json").read_text(encoding="utf-8"))
+    old = {}
+    for n, (name, entry) in enumerate(cache.items(), 1):
+        (folder / f"{name}.wav").rename(folder / f"shot-{n:03d}.wav")
+        old[f"shot-{n:03d}"] = entry
+    (folder / "cache.json").write_text(json.dumps(old), encoding="utf-8")
+    new = {"narration": "A brand new opening shot goes here.", "image_prompt": "A blank page"}
+    reel.write(edit(SMALL, lambda s: s["sections"][0]["shots"].insert(0, new)), "script.json")
+    lf_voice.run(reel)
+    assert len(synth_calls) == 4
+
+
 def test_voice_section_pause(root):
     reel = tiny_reel(root)
     shots = lf_voice.run(reel)["shots"]
@@ -274,6 +300,45 @@ def test_image_budget_counts_what_was_already_spent(root, monkeypatch):
     reel.write(edit(SMALL, lambda s: s["sections"][1]["shots"][0].update(image_prompt="A different closing picture")), "script.json")
     with pytest.raises(BudgetExceeded):                                 # 1.5 spent + 0.5 more > 1.6
         images.run(reel, provider=f"{__name__}:PaidImages")
+
+
+def test_images_follow_their_shot_when_one_is_inserted(root, monkeypatch):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "2")
+    reel = tiny_reel(root)
+    PaidImages.made.clear()
+    provider = f"{__name__}:PaidImages"
+    before = images.run(reel, provider=provider)
+    pictures = [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (1, 2, 3)]
+    new = {"narration": "A brand new opening shot goes here.", "image_prompt": "A blank page"}
+    reel.write(edit(SMALL, lambda s: s["sections"][0]["shots"].insert(0, new)), "script.json")
+    after = images.run(reel, provider=provider)
+    assert len(PaidImages.made) == 4 and PaidImages.made[-1] == "shot-001"
+    assert [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (2, 3, 4)] == pictures
+    assert after["shot-002"]["key"] == before["shot-001"]["key"] and after["shot-002"]["file"] == "images/shot-002.png"
+
+
+def test_images_with_the_same_prompt_all_follow_their_shot(root, monkeypatch):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "3")
+    provider = f"{__name__}:PaidImages"
+
+    def same_prompt(s):
+        first, second = s["sections"][0]["shots"]
+        second["image_prompt"] = first["image_prompt"]
+
+    script = edit(SMALL, same_prompt)
+    reel = tiny_reel(root, script)
+    PaidImages.made.clear()
+    images.run(reel, provider=provider)
+    pictures = [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (1, 2, 3)]
+    new = [{"narration": f"A brand new shot goes here, the {n} one.", "image_prompt": f"A blank page, {n}"} for n in ("first", "second")]
+    reel.write(edit(script, lambda s: s["sections"][0].update(shots=new + s["sections"][0]["shots"])), "script.json")
+    images.run(reel, provider=provider)
+    assert PaidImages.made[3:] == ["shot-001", "shot-002"]      # only the two new shots are paid
+    assert [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (3, 4, 5)] == pictures
+    reel.write(script, "script.json")                           # the two shots removed again: everything moves back, for free
+    images.run(reel, provider=provider)
+    assert len(PaidImages.made) == 5
+    assert [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (1, 2, 3)] == pictures
 
 
 def test_images_keep_their_provider_when_none_is_given(root, monkeypatch):

@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import logging
+import os
 import re
 import struct
 import zlib
@@ -147,6 +148,29 @@ def seed_of(shot_id: str, prompt: str) -> int:
     return int.from_bytes(hashlib.sha256(f"{shot_id}\0{prompt}".encode()).digest()[:4], "big") & 0x7FFFFFFF
 
 
+def _follow_moved_shots(reel: Reel, manifest: dict[str, Any], manifest_path: Path, wanted: dict[str, str]) -> None:
+    """Shot ids are positions: inserting or removing a shot renames the following ones. Their images are renamed with them
+    instead of being paid again. ``wanted``: key expected for each current shot id."""
+    orphans: dict[str, list[str]] = {}                 # key -> shots that no longer want it (two shots may share a prompt)
+    for shot_id, entry in manifest.items():
+        if wanted.get(shot_id) != entry["key"] and reel.exists("images", f"{shot_id}.png"):
+            orphans.setdefault(entry["key"], []).append(shot_id)
+    moves = {shot_id: orphans[key].pop(0) for shot_id, key in wanted.items()
+             if manifest.get(shot_id, {}).get("key") != key and orphans.get(key)}
+    if not moves:
+        return
+    entries = {new: manifest[old] for new, old in moves.items()}
+    for shot_id in {*moves, *moves.values()}:
+        manifest.pop(shot_id, None)
+    write_json(manifest_path, manifest)                # a crash below never leaves an entry pointing at another shot's image
+    for new, old in moves.items():                     # through a temporary name: the new place may still hold an image to move
+        os.replace(reel.path("images", f"{old}.png"), reel.path("images", f"{new}.png.moving"))
+    for new, entry in entries.items():
+        os.replace(reel.path("images", f"{new}.png.moving"), reel.path("images", f"{new}.png"))
+        manifest[new] = {**entry, "file": f"images/{new}.png"}
+    write_json(manifest_path, manifest)
+
+
 def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[str, Any]:
     script = script_mod.load_validated(reel)
     geo = geometry(reel)
@@ -156,7 +180,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
     manifest_path = reel.path("images", "manifest.json")
     manifest = read_json(manifest_path, {}) if manifest_path.exists() and not force else {}
     flat = script_mod.shots(script)
-    todo = []
+    wanted = []
     for shot in flat:
         prompt = prompt_of(script, shot)
         try:
@@ -164,9 +188,9 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
         except ImageError as exc:
             raise ReelError(f"images: {exc}") from exc
         key = hashlib.sha256(f"{prov.fingerprint()}|{width}x{height}|{prompt}|{extra}".encode()).hexdigest()
-        file = reel.path("images", f"{shot['id']}.png")
-        if manifest.get(shot["id"], {}).get("key") != key or not file.exists():
-            todo.append((shot, prompt, key, file))
+        wanted.append((shot, prompt, key, reel.path("images", f"{shot['id']}.png")))
+    _follow_moved_shots(reel, manifest, manifest_path, {shot["id"]: key for shot, _, key, _ in wanted})
+    todo = [w for w in wanted if manifest.get(w[0]["id"], {}).get("key") != w[2] or not w[3].exists()]
     estimate = len(todo) * float(prov.cost_usd)
     budget = config.images_budget()
     spent = reel.ledger.total("images")
