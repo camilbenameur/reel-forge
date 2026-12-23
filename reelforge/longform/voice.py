@@ -16,7 +16,7 @@ import logging
 
 import numpy as np
 
-from .. import audio, config, media
+from .. import audio, config, media, recognition
 from .. import voice as short_voice
 from ..costs import BudgetExceeded
 from ..providers import ProviderError, choose
@@ -69,6 +69,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
         cache.update(kept)
         missing = [p for p in plan if p["shot"]["id"] not in kept]
         if missing:
+            if prov.whisper_check:
+                recognition.prepare()                   # before any GPU spending
             log.info("voice: %d of %d shots to synthesise with %s", len(missing), len(plan), prov.name)
             if prov.probe_before_take:
                 log.info("voice: %s", prov.probe())
@@ -98,7 +100,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
         audio.write(raw, np.concatenate(pieces), SAMPLE_RATE)
         media.normalize_loudness(raw, output, lufs=LUFS)
         final = audio.duration(*audio.read(output))
-    except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded) as exc:
+    except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded,
+            recognition.RecognitionError) as exc:
         raise ReelError(f"voice: {exc}") from exc
     report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "language": language,
               "duration": round(final, 4), "raw_duration": round(t, 4), "lufs_target": LUFS, "sample_rate": SAMPLE_RATE,

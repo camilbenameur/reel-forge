@@ -214,6 +214,18 @@ def test_voice_with_the_gpu_provider_on_a_fake_transport(root, reference_voice, 
 
 # --- images ---------------------------------------------------------------------------------------------------------------------
 
+def test_missing_recognition_model_stops_before_any_gpu_job(root, reference_voice, fake_voice, monkeypatch):
+    from reelforge import recognition
+
+    def missing(name):
+        raise recognition.RecognitionError("faster-whisper is not installed")
+
+    monkeypatch.setattr(recognition, "_load_model", missing)
+    with pytest.raises(ReelError, match="faster-whisper is not installed"):
+        lf_voice.run(tiny_reel(root), provider="gpu")
+    assert not fake_voice.jobs
+
+
 class PaidImages:
     name = "paid"
     cost_usd = 0.5

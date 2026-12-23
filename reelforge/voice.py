@@ -378,6 +378,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         # all takes leave together (one GPU call: a batch is much faster than takes one by one)
         requests = _requests_to_prefetch(plan, cache, reel, multi, n_takes, rechoose)
         if requests:
+            if prov.whisper_check:
+                recognition.prepare()                   # before any GPU spending
             probe()
             prov.prefetch(requests)
         from .align import beat_boundaries
@@ -434,7 +436,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         audio.write(raw, signal, SAMPLE_RATE)
         media.normalize_loudness(raw, output, lufs=LUFS)
         final_duration = audio.duration(*audio.read(output))
-    except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded) as exc:
+    except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded,
+            recognition.RecognitionError) as exc:
         raise ReelError(f"voice: {exc}") from exc
     report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "split": mode, "language": language,
               "takes_requested": n_takes, "pause_beats": PAUSE_BEATS_S if mode == "beat" else None,

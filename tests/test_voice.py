@@ -107,6 +107,18 @@ def test_wer_refuses_bad_take(made_script, reference_voice, fake_voice, fake_whi
     assert "WER" in rep["blocks"][0]["defect"]
 
 
+def test_missing_recognition_model_stops_before_any_gpu_job(made_script, reference_voice, fake_voice, monkeypatch):
+    from reelforge import recognition
+
+    def missing(name):
+        raise recognition.RecognitionError("faster-whisper is not installed")
+
+    monkeypatch.setattr(recognition, "_load_model", missing)
+    with pytest.raises(ReelError, match="faster-whisper is not installed"):
+        voice.run(made_script, provider="gpu")
+    assert not fake_voice.jobs
+
+
 def test_missing_reference_and_key(made_script, root, monkeypatch):
     with pytest.raises(ReelError, match="reference"):
         voice.run(made_script, provider="gpu")
