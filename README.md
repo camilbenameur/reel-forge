@@ -167,6 +167,10 @@ estimate would pass `REELFORGE_GPU_DAILY_CAP`.
 | `design-voice` | invent the reference voice and keep the best candidate |
 | `gpu deploy\|status\|balance\|stop\|costs` | manage the serverless voice app |
 
+The render (port 4310) and the studio (`cd studio && npm run dev`, port 4311) listen on every network interface and ask for
+no password. On a shared network or a server, block both ports with a firewall
+([details](docs/architecture.md#studio)).
+
 ## Reel folder
 
     reels/<YYYY-MM-DD>-<slug>/

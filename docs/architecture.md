@@ -55,6 +55,10 @@ renderer; see [long-form.md](long-form.md). Its `timeline.json` is a separate co
 
 Rendering uses fixed IPv4 ports (4310/4311) and `REELFORGE_RENDER_CONCURRENCY` browser tabs (default 2, memory-bound).
 
+Both ports listen on every network interface, not only on the local one, and Remotion asks for no password: any host that
+reaches them can read the files in `studio/public/` (voices and timelines of unpublished reels) and, in the studio, call the
+API that deletes files or installs packages. On a shared network or a server, block 4310 and 4311 with a firewall.
+
 ## Secrets and configuration
 
 Settings are evaluated when asked for, never at import (`reelforge/config.py`). Secrets are loaded once at CLI start from the
