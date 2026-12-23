@@ -188,6 +188,11 @@ def test_voice_with_the_gpu_provider_on_a_fake_transport(root, reference_voice, 
     assert len(fake_voice.jobs) == 1                            # both shots left in ONE call
     lf_voice.run(reel, provider="gpu")
     assert len(fake_voice.jobs) == 1                            # up to date: no second GPU job
+    paid = [p.read_bytes() for p in sorted(reel.path("voice", "shots").glob("*.wav"))]
+    assert lf_voice.run(reel)["provider"] == "gpu"              # no provider named: the GPU voice is kept
+    with pytest.raises(ReelError, match="GPU voice"):
+        lf_voice.run(reel, provider="stub")
+    assert [p.read_bytes() for p in sorted(reel.path("voice", "shots").glob("*.wav"))] == paid
     lf_voice.run(reel, provider="gpu", force=True)
     assert len(fake_voice.jobs) == 2                            # --force pays again
     assert reel.ledger.total("gpu") > 0

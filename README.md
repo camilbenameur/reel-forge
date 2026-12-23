@@ -103,7 +103,11 @@ only talks to a provider-neutral interface; see [Providers](#providers).
     python -m reelforge gpu deploy            # needs the provider's credentials and tooling; starts no GPU
     python -m reelforge design-voice          # invent the reference voice (no real person cloned)
     python -m reelforge voice --provider gpu
+    python -m reelforge continue              # keeps the GPU voice of the reel
     python -m reelforge gpu status | balance | costs | stop
+
+Without `--provider` or `REELFORGE_VOICE`, a reel keeps the provider it was last voiced with: `continue` redoes the voice on the
+GPU if the script changed. The stub refuses to replace a GPU voice unless the voice step is forced.
 
 Measured numbers: see the table of the bundled adapter in [Providers](#providers).
 

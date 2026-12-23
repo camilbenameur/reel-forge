@@ -41,6 +41,7 @@ def spoken(text: str, language: str) -> str:
 def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
     output, takes_path = reel.path("voice.wav"), reel.path("voice", "takes.json")
     language = reel.language
+    provider = short_voice.step_provider(reel, provider, force)
     try:
         prov = choose(provider, language=language, reel_dir=reel.folder)
     except ProviderError as exc:

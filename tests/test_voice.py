@@ -65,6 +65,19 @@ def test_gpu_voice_one_call_for_all_takes(made_script, reference_voice, fake_voi
     assert len(fake_voice.jobs) == before
 
 
+def test_a_gpu_voice_is_kept_when_no_provider_is_named(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    fake_whisper.texts = spoken_blocks(made_script)
+    voice.run(made_script, provider="gpu")
+    paid = made_script.path("voice.wav").read_bytes()
+    assert voice.run(made_script)["provider"] == "gpu"                # what `continue` does: skipped, no beeps
+    assert len(fake_voice.jobs) == 1 and made_script.path("voice.wav").read_bytes() == paid
+    monkeypatch.setenv("REELFORGE_VOICE", "stub")
+    with pytest.raises(ReelError, match="GPU voice"):
+        voice.run(made_script)
+    assert made_script.path("voice.wav").read_bytes() == paid
+    assert voice.run(made_script, force=True)["provider"] == "stub"
+
+
 def test_reference_change_invalidates_cache(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.texts = spoken_blocks(made_script)
     voice.run(made_script, provider="gpu")
