@@ -258,9 +258,11 @@ def voice(request: dict) -> dict:
                 raise RequestError(f"reference excerpt of {ref_duration:.1f} s: {REF_MIN_S:g} to {REF_MAX_S:g} s expected")
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
                 path = f.name
-            sf.write(path, _mono(wave), sr, subtype="PCM_16")
-            prompts[ref_key] = model.create_voice_clone_prompt(ref_audio=path, ref_text=ref_text, x_vector_only_mode=False)
-            os.unlink(path)
+            try:
+                sf.write(path, _mono(wave), sr, subtype="PCM_16")
+                prompts[ref_key] = model.create_voice_clone_prompt(ref_audio=path, ref_text=ref_text, x_vector_only_mode=False)
+            finally:
+                os.unlink(path)         # the excerpt never stays on the worker, even after a failure
         prompt = prompts[ref_key]
 
         outputs: list[dict[str, Any] | None] = [None] * len(segments)
