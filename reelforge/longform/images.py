@@ -10,7 +10,8 @@ Providers (``REELFORGE_IMAGES`` or ``--provider``):
 
 Money: a provider declares ``cost_usd`` per image. Before generating, the step refuses to start when the images still missing
 would take the reel above ``REELFORGE_IMAGES_BUDGET`` (default 2 USD); every generated image is written to the reel's cost
-ledger. Images are cached by provider fingerprint, prompt and size, so a second run only generates what changed.
+ledger. Images are cached by provider fingerprint, prompt and size, and named after that key, so a second run only generates what
+changed, even when shots are inserted, removed or moved. The ``files`` pictures keep the id of their shot.
 """
 
 from __future__ import annotations
@@ -154,7 +155,10 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
     name = config.image_provider(provider)
     prov = get_provider(name, reel)
     manifest_path = reel.path("images", "manifest.json")
-    manifest = read_json(manifest_path, {}) if manifest_path.exists() and not force else {}
+    previous = read_json(manifest_path, {}) if manifest_path.exists() else {}
+    by_key = {entry["key"]: entry for entry in previous.values()}
+    manifest = {}
+    seen: dict[str, int] = {}
     flat = script_mod.shots(script)
     todo = []
     for shot in flat:
@@ -163,10 +167,19 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
             extra = prov.content_key(shot["id"]) if isinstance(prov, FileImages) else ""
         except ImageError as exc:
             raise ReelError(f"images: {exc}") from exc
+        if not extra:
+            seen[prompt] = seen.get(prompt, 0) + 1
+            extra = f"#{seen[prompt]}" if seen[prompt] > 1 else ""         # shots sharing a prompt keep one picture each
         key = hashlib.sha256(f"{prov.fingerprint()}|{width}x{height}|{prompt}|{extra}".encode()).hexdigest()
-        file = reel.path("images", f"{shot['id']}.png")
-        if manifest.get(shot["id"], {}).get("key") != key or not file.exists():
-            todo.append((shot, prompt, key, file))
+        entry = previous.get(shot["id"], {}) if isinstance(prov, FileImages) else by_key.get(key, {})
+        if not force and entry.get("key") == key and reel.path(entry["file"]).exists():
+            manifest[shot["id"]] = entry
+            continue
+        file = reel.path("images", f"{shot['id'] if isinstance(prov, FileImages) else key[:20]}.png")
+        if not force and not isinstance(prov, FileImages) and file.exists():        # made earlier, for a script or provider now back
+            manifest[shot["id"]] = {"key": key, "file": f"images/{file.name}", "provider": prov.name, "prompt": prompt}
+            continue
+        todo.append((shot, prompt, key, file))
     estimate = len(todo) * float(prov.cost_usd)
     budget = config.images_budget()
     spent = reel.ledger.total("images")
@@ -176,16 +189,20 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
     if todo:
         log.info("images: %d of %d to generate with %s (about %.2f USD)", len(todo), len(flat), prov.name, estimate)
     for shot, prompt, key, file in todo:
+        partial = file if isinstance(prov, FileImages) else file.with_name(f"{file.stem}.part.png")
+        if partial != file:
+            partial.unlink(missing_ok=True)            # left by an interrupted run
         try:
-            details = prov.generate(prompt, file, width=width, height=height, seed=seed_of(shot["id"], prompt)) or {}
+            details = prov.generate(prompt, partial, width=width, height=height, seed=seed_of(shot["id"], prompt)) or {}
         except ImageError as exc:
             raise ReelError(f"images: {exc}") from exc
         except media.MediaError as exc:
             raise ReelError(f"images: {shot['id']}: {str(exc)[:300]}") from exc
-        if not file.is_file():
+        if not partial.is_file():
             raise ReelError(f"images: the provider wrote nothing for {shot['id']}")
-        manifest[shot["id"]] = {"key": key, "file": f"images/{shot['id']}.png", "provider": prov.name, "prompt": prompt}
-        write_json(manifest_path, manifest)            # a crash never loses a paid image
+        partial.replace(file)                          # under its final name, a picture is always complete
+        manifest[shot["id"]] = {"key": key, "file": f"images/{file.name}", "provider": prov.name, "prompt": prompt}
+        write_json(manifest_path, {**previous, **manifest})            # a crash never loses a paid image
         reel.ledger.add(step="images", type_="images", cost_usd=float(prov.cost_usd), shot=shot["id"], provider=prov.name,
                         **{k: v for k, v in details.items() if isinstance(v, (str, int, float, bool))})
     manifest = {s["id"]: manifest[s["id"]] for s in flat}

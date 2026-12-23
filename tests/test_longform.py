@@ -172,6 +172,43 @@ def test_voice_one_take_per_shot_and_cache(root, synth_calls):
     assert len(synth_calls) == 7                                # --force redoes every take
 
 
+INSERTED = edit(SMALL, lambda s: s["sections"][0]["shots"].insert(
+    1, {"narration": "A brand new shot slips in here.", "image_prompt": "A paper plane over a desk"}))
+
+
+def test_voice_inserted_shot_is_the_only_one_paid(root, synth_calls):
+    reel = tiny_reel(root)
+    lf_voice.run(reel)
+    reel.write(INSERTED, "script.json")
+    report = lf_voice.run(reel)
+    assert len(synth_calls) == 4 and synth_calls[-1].startswith("A brand new shot")
+    assert [s["id"] for s in report["shots"]] == ["shot-001", "shot-002", "shot-003", "shot-004"]
+
+
+def test_voice_reads_a_cache_named_by_shot_id(root, synth_calls):
+    reel = tiny_reel(root)
+    lf_voice.run(reel)
+    shots, old = reel.path("voice", "shots"), {}
+    for n, entry in enumerate(reel.read("voice", "shots", "cache.json").values(), 1):
+        (shots / entry["file"]).rename(shots / f"shot-{n:03d}.wav")
+        old[f"shot-{n:03d}"] = {"key": entry["key"], "info": entry["info"]}
+    reel.write(old, "voice", "shots", "cache.json")
+    reel.write(INSERTED, "script.json")
+    lf_voice.run(reel)
+    assert len(synth_calls) == 4
+
+
+def test_voice_takes_survive_a_run_with_another_provider(root, synth_calls, monkeypatch):
+    reel = tiny_reel(root)
+    lf_voice.run(reel)
+    with monkeypatch.context() as m:
+        m.setattr(providers.Stub, "fingerprint", lambda self: "other")
+        lf_voice.run(reel)
+    assert len(synth_calls) == 6
+    lf_voice.run(reel)
+    assert len(synth_calls) == 6
+
+
 def test_voice_section_pause(root):
     reel = tiny_reel(root)
     shots = lf_voice.run(reel)["shots"]
@@ -216,13 +253,28 @@ def test_stub_images_have_the_right_size_and_are_cached(root):
     reel = tiny_reel(root)
     manifest = images.run(reel)
     assert list(manifest) == ["shot-001", "shot-002", "shot-003"]
-    probe = media.probe(reel.path("images", "shot-001.png"))["streams"][0]
+    probe = media.probe(reel.path(manifest["shot-001"]["file"]))["streams"][0]
     assert (probe["width"], probe["height"]) == (320, 180)
-    before = reel.path("images", "shot-002.png").read_bytes()
+    before = reel.path(manifest["shot-002"]["file"]).read_bytes()
     images.run(reel)
-    assert reel.path("images", "shot-002.png").read_bytes() == before
+    assert reel.path(manifest["shot-002"]["file"]).read_bytes() == before
     assert reel.state["images"]["generated"] == 0
     assert reel.ledger.total("images") == 0
+
+
+def test_inserted_shot_is_the_only_image_paid(root, monkeypatch):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "2")
+    reel = tiny_reel(root)
+    PaidImages.made.clear()
+    name = f"{__name__}:PaidImages"
+    before = images.run(reel, provider=name)
+    reel.write(INSERTED, "script.json")
+    after = images.run(reel, provider=name)
+    assert len(PaidImages.made) == 4
+    assert after["shot-003"]["file"] == before["shot-002"]["file"] and after["shot-004"]["file"] == before["shot-003"]["file"]
+    images.run(reel)                                                    # placeholders do not replace the paid pictures
+    images.run(reel, provider=name)
+    assert len(PaidImages.made) == 4
 
 
 def test_images_style_is_appended_and_prompts_differ_per_shot(root):
@@ -239,7 +291,7 @@ def test_image_budget_blocks_before_any_spend(root, monkeypatch):
         monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "1")
         images.run(reel, provider=f"{__name__}:PaidImages")             # 3 x 0.5 = 1.5 > 1
     assert "1.50 USD" in str(exc.value)
-    assert PaidImages.made == [] and not reel.exists("images", "shot-001.png")
+    assert PaidImages.made == [] and not list(reel.path("images").glob("*.png"))
     monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "2")
     images.run(reel, provider=f"{__name__}:PaidImages")
     assert len(PaidImages.made) == 3 and reel.ledger.total("images") == pytest.approx(1.5)
@@ -409,7 +461,7 @@ def test_render_refuses_a_broken_timeline_and_missing_image(root):
     reel = tiny_reel(root)
     for step in ("voice", "images", "timeline"):
         lf_cli.run_step(step, reel)
-    reel.path("images", "shot-002.png").unlink()
+    reel.path(reel.read("images", "manifest.json")["shot-002"]["file"]).unlink()
     with pytest.raises(ReelError, match="image missing for shot-002"):
         render.run(reel)
     tl = reel.read("timeline.json")
