@@ -117,6 +117,22 @@ def test_render_command(aligned, monkeypatch):
     assert cmd[1:4] == ["remotion", "render", "src/index.ts"] and "--concurrency=3" in cmd and "Reel" in cmd
 
 
+def test_render_gives_no_secret_to_npm(aligned, root, monkeypatch):
+    mouth.run(aligned)
+    timeline.run(aligned)
+    (root / "studio" / "node_modules").mkdir()
+    seen = {}
+
+    def run(cmd, **kw):
+        seen.update(kw["env"])
+        return subprocess.CompletedProcess(cmd, 1, "", "stopped by the test")
+    monkeypatch.setattr(render.subprocess, "run", run)
+    monkeypatch.setenv("EXAMPLE_SERVICE_API_KEY", "not-a-real-key")
+    with pytest.raises(ReelError, match="stopped by the test"):
+        render.run(aligned)
+    assert "EXAMPLE_SERVICE_API_KEY" not in seen and "PATH" in seen and "ipv4first" in seen["NODE_OPTIONS"]
+
+
 def test_render_requires_node_modules(aligned):
     mouth.run(aligned)
     timeline.run(aligned)

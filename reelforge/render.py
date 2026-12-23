@@ -13,7 +13,6 @@ Concurrency: REELFORGE_RENDER_CONCURRENCY (default 2: at 4 tabs the ffmpeg assem
 from __future__ import annotations
 
 import logging
-import os
 import shutil
 import subprocess
 import sys
@@ -22,7 +21,7 @@ from pathlib import Path
 
 from typing import TYPE_CHECKING
 
-from . import config
+from . import config, secrets
 from .reel import Reel, ReelError
 
 if TYPE_CHECKING:
@@ -165,7 +164,7 @@ def run(reel: Reel, force: bool = False) -> str:
     public = config.paths().public_reels / reel.name
     if not (public / "voice.wav").is_file():
         raise ReelError(f"{public}/voice.wav is missing: run `python -m reelforge timeline {reel.name} --force`")
-    env = dict(os.environ)
+    env = secrets.child_env()
     env["NODE_OPTIONS"] = (env.get("NODE_OPTIONS", "") + " --dns-result-order=ipv4first").strip()
     cmd = command(reel)
     log.info("render: %s", " ".join(cmd))

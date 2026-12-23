@@ -85,6 +85,11 @@ def is_sensitive(name: str) -> bool:
     return bool(_SENSITIVE.search(name))
 
 
+def child_env() -> dict[str, str]:
+    """Process environment without the sensitive variables, for a child process that needs no secret (node, npm packages)."""
+    return {name: value for name, value in os.environ.items() if not is_sensitive(name)}
+
+
 def redact(text: str, environ: dict[str, str] | None = None) -> str:
     """Replace, in a text (error message, log line), every value of a sensitive variable by its masked form.
 
