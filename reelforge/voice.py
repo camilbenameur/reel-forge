@@ -330,6 +330,14 @@ def step_provider(reel: Reel, requested: str | None, force: bool = False) -> str
     return name
 
 
+def remember_gpu(reel: Reel, provider: VoiceProvider) -> None:
+    """Called as soon as a take is on disk: if the run fails later, the next one that names no provider goes on with the GPU
+    instead of putting beeps in place of the takes already paid for."""
+    recorded = reel.state.get("voice") or {}
+    if provider.name == "gpu" and recorded.get("provider") != "gpu":
+        reel.update_state(voice={**recorded, "provider": "gpu"})
+
+
 # --- the step ----------------------------------------------------------------------------------------------------------------------------
 
 def run(reel: Reel, force: bool = False, provider: str | None = None, split: str | None = None, takes: int | None = None,
@@ -383,6 +391,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         def record(j_: int, entry: dict) -> None:
             cache[f"block-{j_}"] = entry
             write_json(cache_path, cache)
+            remember_gpu(reel, prov)
 
         plan = []
         for j, group in enumerate(groups):
@@ -418,6 +427,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
                 audio.write(file, x, sr)
                 cache[label] = {"key": key, "info": info, "words": _words_json(words)}
                 write_json(cache_path, cache)
+                remember_gpu(reel, prov)
             x48 = audio.fade(audio.resample(x, sr, SAMPLE_RATE), SAMPLE_RATE)
             if j > 0:
                 pieces.append(audio.silence(pause, SAMPLE_RATE))

@@ -1,7 +1,7 @@
 
 import pytest
 
-from reelforge import config, providers, voice
+from reelforge import audio, config, providers, voice
 from reelforge import script as script_mod
 from reelforge.reel import ReelError
 from reelforge.text import base
@@ -10,7 +10,7 @@ from reelforge.text import base
 def spoken_blocks(reel):
     s = script_mod.load(reel)
     beats = [base.spoken_text(b["text"], "en") for b in s["beats"]]
-    return [voice.block_text([beats[i] for i in g]) for g in voice.group_beats(beats)]
+    return [voice.block_text([beats[i] for i in g]) for g in voice.group_beats(beats, config.voice_block_max())]
 
 
 def test_seed_deterministic():
@@ -76,6 +76,31 @@ def test_a_gpu_voice_is_kept_when_no_provider_is_named(made_script, reference_vo
         voice.run(made_script)
     assert made_script.path("voice.wav").read_bytes() == paid
     assert voice.run(made_script, force=True)["provider"] == "stub"
+
+
+@pytest.mark.parametrize("split, takes", [(None, 1), ("continuous", 1), (None, 2)])
+def test_paid_blocks_survive_a_gpu_run_that_failed_halfway(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch,
+                                                           split, takes):
+    monkeypatch.setenv("REELFORGE_VOICE_BLOCK_MAX", "200")
+    if split:
+        monkeypatch.setenv("REELFORGE_VOICE_SPLIT", split)            # the stub then writes the same block files as the GPU
+    first, second, *_ = fake_whisper.texts = spoken_blocks(made_script)
+    attempt = voice._attempt
+
+    def failing_second(prov, text, *rest):
+        if text == second:
+            raise audio.AudioError("job failed")
+        return attempt(prov, text, *rest)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(voice, "_attempt", failing_second)
+        with pytest.raises(ReelError, match="job failed"):
+            voice.run(made_script, provider="gpu", takes=takes)
+    paid = made_script.path("voice", "block-00.wav")
+    bought = paid.read_bytes()
+    assert voice.run(made_script, takes=takes)["provider"] == "gpu"   # no provider named: the block already paid for is reused
+    assert paid.read_bytes() == bought
+    assert first not in [s["text"] for s in list(fake_voice.jobs.values())[-1]["request"]["segments"]]
 
 
 def test_reference_change_invalidates_cache(made_script, reference_voice, fake_voice, fake_whisper):
