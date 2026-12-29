@@ -28,11 +28,11 @@ Requirements: Python 3.11+, Node 20+, ffmpeg.
     python -m venv .venv && . .venv/bin/activate
     pip install -e '.[quality,recognition,llm,test]'     # add ',deploy' to deploy the GPU worker
     (cd studio && npm ci --ignore-scripts)
-    (cd studio && npx remotion browser ensure)           # downloads the headless browser used by `render` (needs network, once)
+    (cd studio && npx remotion browser ensure)           # headless browser of `render` (network; again after each `npm ci`)
     cp .env.example .env                                 # then fill in only the names you need
 
-With the defaults (`REELFORGE_LLM=stub`, `REELFORGE_VOICE=stub`) the whole pipeline runs offline once installed, for free, on fixtures and
-deterministic beeps. That is the way to try it first:
+With the defaults (`REELFORGE_LLM=stub`, `REELFORGE_VOICE=stub`) the whole pipeline runs offline once installed, for free, on
+fixtures and deterministic beeps. That is the way to try it first:
 
     python -m reelforge all "How freelancers automate invoicing"      # new -> script, then STOPS for review
     $EDITOR reels/<date>-<slug>/script.json                           # human gate 1: review the script
@@ -48,8 +48,9 @@ reelforge never publishes anything. Two points always need a person:
 1. **Script review.** `all` stops after `script` so the text can be read and edited before any paid step. `continue`
    revalidates the (possibly hand-edited) script in full before spending anything.
 2. **Render review.** `check` runs objective measurements (dimensions, audio present, frozen frames, empty screens; errors
-   stop `continue` and `all` before `package`; the `package` command run by hand does not look at them) and writes a contact sheet to `qa/`. `--review` adds an advisory visual review by a vision model. A person
-   still watches `render.mp4` with sound before posting.
+   stop `continue` and `all` before `package`; the `package` command run by hand does not look at them) and writes a contact
+   sheet to `qa/`. `--review` adds an advisory visual review by a vision model. A person still watches `render.mp4` with sound
+   before posting.
 
 `package` writes `caption.txt` and `cover.jpg` and a `qa/compliance.md` listing what the publisher must tick by hand (AI label,
 voice consent, licences, caption). Publishing is manual.
@@ -137,14 +138,16 @@ Measured numbers (RunPod adapter, serverless, 2026-11-18):
 | Cold start | 1.5 to 2.5 minutes, billed |
 | Billing vs logged compute | about 1.9x (cold starts and idle time included) |
 | Cards used | 16 GB cards first (0.58 USD/h), then 24 GB (up to 1.34 USD/h for a 4090) |
+| Scale | 0 to 2 workers; nothing runs and nothing is billed at rest |
 
 **Adding a provider.** Write a class with the methods of `GPUProvider` in `reelforge/gpu/providers/<name>.py` (the `call` and
 `call_many` helpers, the cancel-on-failure and journal-once guarantees are documented in `base.py`; the RunPod adapter is the
 reference), give it a `name`, a static `credentials_problem()` returning `None` or a fix-it message, a static
-`estimate_cost(gpu, compute_s)` and `plan_estimate` so the daily cap keeps working. Register it in `reelforge/gpu/registry.py` (`register("<name>", "module:Class")`
-or an entry of the built-in table), then select it with `REELFORGE_GPU_PROVIDER=<name>`. Test it with HTTP doubles, never a real
-account: `reelforge/gpu/providers/runpod_fake.py` shows the pattern.
-| Scale | 0 to 2 workers; nothing runs and nothing is billed at rest |
+`estimate_cost(gpu, compute_s)` and `plan_estimate` so the daily cap keeps working. The class is created as
+`Class(journal=...)`, where `journal(function, result)` is to be called once for every job that ends, and as `Class()` by
+`gpu status | balance`. Register it in `reelforge/gpu/registry.py` (`register("<name>", "module:Class")` or an entry of the
+built-in table), then select it with `REELFORGE_GPU_PROVIDER=<name>`. Test it with HTTP doubles, never a real account:
+`reelforge/gpu/providers/runpod_fake.py` shows the pattern.
 
 The client uses only the standard library, cancels jobs on timeout, polling failure or Ctrl-C, retries transient errors, and
 bounds job size. Every finished job is logged to the reel's `costs.jsonl` and to a machine-wide ledger
