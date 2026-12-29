@@ -214,7 +214,7 @@ def load(reel: Reel) -> dict[str, Any]:
 def load_validated(reel: Reel) -> dict[str, Any]:
     """Read script.json and replay all the rules: call before any spending, the script may have been edited by hand."""
     obj = load(reel)
-    if obj["language"] != reel.language:
+    if obj.get("language", reel.language) != reel.language:
         raise ReelError(f"script.json is written in {obj['language']!r} but the reel asks for {reel.language!r}: run "
                         f"`python -m reelforge long script {reel.name}`")
     checked = (reel.state.get("script") or {}).get("duration_checked", True)       # a stub fixture has its own length

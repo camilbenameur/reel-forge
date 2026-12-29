@@ -156,6 +156,11 @@ def test_cli_without_minutes_keeps_the_length_of_the_reel(root):
     assert find("another-topic").state["target_minutes"] == 8
 
 
+def test_script_without_a_language_is_in_the_language_of_the_reel(root):
+    reel = tiny_reel(root, edit(SMALL, lambda s: s.pop("language")))
+    assert "language" not in lf_script.load_validated(reel)
+
+
 def test_prompt_mentions_target_and_rules():
     system, user = lf_script.build_prompts("Brief text", "fr", 10)
     assert "about 10 minutes" in system and "1500 spoken words" in system and "French" in system
