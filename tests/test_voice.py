@@ -89,6 +89,14 @@ def test_split_change_redoes_the_voice(made_script, monkeypatch):
     assert len(voice.run(made_script, split="continuous")["blocks"]) > len(wide["blocks"])
 
 
+def test_forced_rechoose_keeps_the_paid_takes(made_script, reference_voice, fake_voice, fake_whisper):
+    fake_whisper.texts = spoken_blocks(made_script)
+    voice.run(made_script, provider="gpu", takes=2)
+    cached, jobs = made_script.read("voice", "cache.json"), len(fake_voice.jobs)
+    assert all(b["ok"] for b in voice.run(made_script, provider="gpu", force=True, rechoose=True)["blocks"])
+    assert list(made_script.read("voice", "cache.json")) == list(cached) and len(fake_voice.jobs) == jobs
+
+
 def test_reference_change_invalidates_cache(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.texts = spoken_blocks(made_script)
     voice.run(made_script, provider="gpu")

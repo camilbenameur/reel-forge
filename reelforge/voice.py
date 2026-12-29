@@ -337,6 +337,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     reassemble, with no synthesis (no GPU). ``score``: function (wav, text) -> {"score", "wer"} (default: ``score_take``)."""
     if kept := paid_voice(reel, provider, redo=force or rechoose or split is not None or takes is not None):
         return kept
+    force = force and not rechoose                  # re-scoring the cached takes never redoes one
     output = reel.path("voice.wav")
     n_takes = config.voice_takes(takes)
     language = reel.language
