@@ -41,6 +41,14 @@ def normalize(word: str) -> str:
     return re.sub(r"[^a-z0-9]", "", t)
 
 
+def sub_outside_names(pattern: str, repl: Callable[[re.Match], str], text: str) -> str:
+    """``re.sub`` that leaves alone the words mixing digits and letters ("n8n", "MP3", "v2.0"): they are read as written."""
+    def word(m: re.Match) -> str:
+        return m.group(0) if re.search(r"[^\W\d_]", m.group(0)) else re.sub(pattern, repl, m.group(0))
+
+    return re.sub(r"\w+(?:[.,](?=\d)\w+)*", word, text)
+
+
 # --- script mark-up -----------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)

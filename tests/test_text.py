@@ -28,6 +28,17 @@ def test_fr_digits_in_text():
     assert fr.spoken_text("12 500,75") == "douze mille cinq cents virgule sept cinq"
 
 
+@pytest.mark.parametrize("language", ["en", "fr"])
+def test_digits_inside_a_name_are_kept(language):
+    text = "n8n, MP3, H264 v2.0"
+    assert base.spoken_text(text, language) == text
+    assert base.tokens("Comment N8N", language) == ["comment", "n8n"]
+
+
+def test_fr_thousands_do_not_swallow_the_digit_of_a_name():
+    assert fr.spoken_text("MP3 200 fois") == "MP3 deux cents fois"
+
+
 def test_tokens_unify_digits_and_hyphens():
     assert en.tokens("twenty-two") == en.tokens("22") == ["twenty", "two"]
     assert en.tokens("Don't stop") == ["dont", "stop"]
@@ -37,7 +48,8 @@ def test_tokens_unify_digits_and_hyphens():
                           ("3,5", "trois virgule cinq"), ("1er", "premier"), ("1 500 €", "mille cinq cents euros")):
         assert fr.tokens(digits) == fr.tokens(words) == words.split()
     # a number glued to something else stays a word of its own
-    for digits, words in (("24h", "vingt quatre h"), ("8h30", "huit h trente"), ("12:30", "douze trente"), ("9/10", "neuf dix")):
+    for digits, words in (("24h", "vingt quatre h"), ("8h30", "huit h trente"), ("12:30", "douze trente"), ("9/10", "neuf dix"),
+                          ("3,5x", "trois virgule cinq x")):
         assert fr.tokens(digits) == words.split()
     assert base.tokens("Twelve", "en") == ["twelve"]
 

@@ -182,8 +182,9 @@ def validate(script: Any, catalog: dict[str, dict[str, Any]] | None = None, *, d
     if not KEYWORDS_TARGET[0] <= n_keywords <= KEYWORDS_TARGET[1]:
         r.warnings.append(f"{n_keywords} keywords between asterisks (target {KEYWORDS_TARGET[0]} to {KEYWORDS_TARGET[1]})")
     # call to action: "comment WORD" in the last beat (fr: "commente MOT"; both start with "comment")
-    last = base.tokens(base.spoken_text(beats[-1]["text"], lang), lang)
-    if base.normalize(script["cta_word"]) not in last or not any(t.startswith("comment") for t in last):
+    last = [w.text for w in base.beat_words(beats[-1]["text"])]
+    comment = any(t.startswith("comment") for w in last for t in word_tokens(w, lang))
+    if not comment or find_cue(script["cta_word"], last, lang) is None:
         r.errors.append(f"the last beat must contain the call to action \"comment {script['cta_word']}\"")
     for i, b in enumerate(beats):
         scene = b["scene"]

@@ -51,6 +51,16 @@ def test_cta_is_required_in_last_beat():
     assert any("call to action" in e for e in script.validate(s).errors)
 
 
+@pytest.mark.parametrize("word", ["N8N", "3D", "2026"])
+@pytest.mark.parametrize("language", ["en", "fr"])
+def test_cta_word_with_digits_is_accepted(language, word):
+    s = fixture(language)
+    assert any("call to action" in e for e in script.validate({**s, "cta_word": word}).errors)       # not in the text yet
+    s["beats"][-1]["text"] = s["beats"][-1]["text"].replace(s["cta_word"], word)
+    s["cta_word"] = word
+    assert not any("call to action" in e for e in script.validate(s).errors)
+
+
 def test_unknown_scene_is_error_or_warning(root):
     s = fixture("en")
     s["beats"][0]["scene"]["type"] = "no-such-scene"

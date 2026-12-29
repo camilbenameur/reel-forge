@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from .base import NBSP, NNBSP, ORDINARY_SPACES, normalize, strip_marks
+from .base import NBSP, NNBSP, ORDINARY_SPACES, normalize, strip_marks, sub_outside_names
 
 _ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
          "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
@@ -70,9 +70,9 @@ def numbers_to_words(text: str) -> str:
     text = re.sub(r"([$€£])[" + _SPACES + r"]*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)", money, text)
     text = re.sub(r"(\d+(?:\.\d+)?)[" + _SPACES + r"]*€", r"\1 euros", text)
     text = re.sub(r"(?<![\d,.])\d{1,3}(?:,\d{3})+(?![\d,])", lambda m: m.group(0).replace(",", ""), text)
-    text = re.sub(r"(\d+)\.(\d+)", decimal, text)
+    text = sub_outside_names(r"(\d+)\.(\d+)", decimal, text)
     text = re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", lambda m: ordinal_to_words(int(m.group(1))), text)
-    return re.sub(r"\d+", lambda m: number_to_words(int(m.group(0))), text)
+    return sub_outside_names(r"\d+", lambda m: number_to_words(int(m.group(0))), text)
 
 
 def spoken_text(text: str) -> str:
