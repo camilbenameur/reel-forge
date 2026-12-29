@@ -46,19 +46,20 @@ Boxes to tick by hand by the person who publishes, after watching render.mp4. No
 
 
 def _source_matches(folder: Path) -> bool:
-    """reference.source describes THIS reference.wav: the hash `design-voice` wrote in it is the file's (a note without a hash,
-    written by hand or by an older version, is trusted)."""
+    """reference.source describes THIS reference.wav: the file is one of the candidates whose hashes `design-voice` wrote in it
+    (a note without a hash, written by hand or by an older version, is trusted)."""
     source = folder / "reference.source"
     if not source.is_file():
         return False
-    noted = re.search(r"^Audio-SHA256:\s*([0-9a-f]{64})\s*$", source.read_text(encoding="utf-8", errors="replace"), re.M)
-    return noted is None or noted.group(1) == hashlib.sha256((folder / "reference.wav").read_bytes()).hexdigest()
+    noted = re.findall(r"^Audio-SHA256:\s*([0-9a-f]{64})\b", source.read_text(encoding="utf-8", errors="replace"), re.M)
+    return not noted or hashlib.sha256((folder / "reference.wav").read_bytes()).hexdigest() in noted
 
 
 def reference_kind() -> str:
     """Nature of the reference voice, from the files next to reference.wav:
-    "invented" (reference.source: a voice created by AI, unless reference.wav was replaced since), "cloned" (reference.consent: the publisher recorded the consent of
-    the person) or "unknown" (no excerpt, or an excerpt with no provenance file: nothing is claimed about it)."""
+    "invented" (reference.source: a voice created by AI, unless reference.wav was replaced since), "cloned" (reference.consent:
+    the publisher recorded the consent of the person) or "unknown" (no excerpt, or an excerpt with no provenance file: nothing
+    is claimed about it)."""
     folder = config.paths().voice_reference
     if not (folder / "reference.wav").is_file():
         return "unknown"

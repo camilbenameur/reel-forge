@@ -7,6 +7,7 @@ from reelforge import align, check, config, design_voice, media, mouth, package,
 from reelforge import __main__ as cli
 from reelforge.recognition import Word
 from reelforge.reel import ReelError
+from reelforge.testing import _segment
 
 
 @pytest.fixture
@@ -222,6 +223,18 @@ def test_design_voice_trusts_a_reference_text_of_unknown_language(root, fake_voi
     design_voice.run(None, None, "5", force=True, language="fr")
     (job,) = fake_voice.jobs.values()
     assert (job["request"]["language"], job["request"]["text"]) == ("fr", "This is the reference sentence.")
+
+
+def test_another_candidate_chosen_by_ear_is_still_invented(root, fake_voice):
+    fake_voice.output = lambda function, request: {
+        "ok": True, "candidates": [_segment({"seed": g}, 1.0 + g) for g in request["seeds"]]}
+    report = design_voice.run("a calm voice", None, "1,2")
+    reference = root / "voice-reference" / "reference.wav"
+    for candidate in report["candidates"]:
+        reference.write_bytes(candidate["file"].read_bytes())
+        assert package.reference_kind() == "invented" and voice.reference_warning()
+    reference.write_bytes(b"someone's recording")
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
 
 
 def test_a_replaced_excerpt_is_not_called_invented(root, fake_voice, reference_voice):

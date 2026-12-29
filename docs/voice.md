@@ -21,8 +21,8 @@ real person's voice and says who consented, when, and where the written consent 
 voice" and never claims a consent. Audio is never committed.
 
 To use a real person's voice after an invented one, move `reference.source` away with the old excerpt: it is what makes the
-caption say "AI-invented voice". A `reference.source` written by `design-voice` carries the hash of its `reference.wav` and is
-ignored once that file is replaced; one without a hash is trusted.
+caption say "AI-invented voice". A `reference.source` written by `design-voice` carries the hashes of its candidates and is
+ignored once `reference.wav` is none of them; one without a hash is trusted.
 
 Invent a voice (no person cloned):
 
@@ -36,7 +36,8 @@ Without `--text`, the text of `reference.txt` is read again, in the language not
 another `--language` the built-in text is read instead. A text whose language is not noted (`--text`, or a `reference.source`
 written by hand or by an older version) is announced in `--language`, else in `REELFORGE_LANGUAGE`.
 
-Candidates are written to `voice-reference/candidates/`; the best-scoring one becomes the reference. Judge them by ear.
+Candidates are written to `voice-reference/candidates/`; the best-scoring one becomes the reference. Judge them by ear: to keep
+another one, copy it over `voice-reference/reference.wav` (the text is the same).
 
 ## The GPU app
 

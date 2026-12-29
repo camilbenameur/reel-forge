@@ -144,18 +144,19 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     archived = _archive_previous(folder, now)
     if archived:
         log.info("previous reference archived in %s", archived)
-    audio = best["file"].read_bytes()
-    (folder / "reference.wav").write_bytes(audio)
+    (folder / "reference.wav").write_bytes(best["file"].read_bytes())
     text_path.write_text(text + "\n", encoding="utf-8")
     from .gpu.voice import VoiceClient
     day = (now or (lambda: datetime.now(timezone.utc)))().date().isoformat()
+    # every candidate, not only the retained one: another may be chosen by ear and copied over reference.wav
+    hashes = "".join(f"Audio-SHA256: {hashlib.sha256(r['file'].read_bytes()).hexdigest()} (seed {r['seed']})\n" for r in results)
     (folder / "reference.source").write_text(
         "INVENTED VOICE (Qwen3-TTS VoiceDesign): no person is cloned.\n"
         f"Description: {description}\n"
         f"Language: {language}\n"
         f"Seed: {best['seed']}\n"
         f"Date: {day}\n"
-        f"Audio-SHA256: {hashlib.sha256(audio).hexdigest()}\n"
+        f"{hashes}"
         f"Model: {getattr(client, 'DESIGN_MODEL', 'Qwen3-TTS-12Hz-1.7B-VoiceDesign')} "
         f"(reference then cloned by {VoiceClient.MODEL})\n"
         + (f"Score: {best['score']:.1f}/100\n" if best["score"] is not None else ""), encoding="utf-8")
