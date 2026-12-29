@@ -143,6 +143,24 @@ def test_render_check_package(aligned, root, monkeypatch):
     assert aligned.path("qa", "compliance.md").exists()
 
 
+def test_first_check_cut_off_before_its_result_is_redone(made_script, monkeypatch):
+    import numpy as np
+    made_script.path("render.mp4").write_bytes(b"video")
+    monkeypatch.setattr(check, "probe", lambda video: {})
+    monkeypatch.setattr(check, "check_technical", lambda info, res: None)
+    monkeypatch.setattr(check, "analysis_frames", lambda video: np.zeros((1, 96, 54), dtype=np.uint8))
+    monkeypatch.setattr(check, "contact_sheet", lambda video, sheet: 0)
+
+    def killed(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(check, "write_json", killed)
+        with pytest.raises(KeyboardInterrupt):
+            check.run(made_script)
+    assert check.run(made_script).errors == []
+
+
 def test_check_detects_frozen_and_empty():
     import numpy as np
     frames = np.zeros((60, 96, 54), dtype=np.uint8)

@@ -191,8 +191,8 @@ def run(reel: Reel, force: bool = False, review: bool = False, frozen_threshold:
                 (res.errors if p.get("severity") == "blocking" else res.warnings).append(msg)
         except LLMError as exc:
             res.warnings.append(f"visual review unavailable: {exc}")
-    write_report(reel, res, review_result)
     write_json(reel.path("qa", "result.json"), {"errors": res.errors, "warnings": res.warnings, "measures": res.measures})
+    write_report(reel, res, review_result)               # last: a first report.md is taken for a finished step
     reel.mark(report_md, video)
     reel.update_state(check={"ok": not res.errors, "errors": len(res.errors), "warnings": len(res.warnings)})
     return res

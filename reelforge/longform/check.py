@@ -89,8 +89,8 @@ def run(reel: Reel, force: bool = False) -> Result:
         res.warnings.append(f"{shot_id}: the voice take was refused by the checks and kept as the best attempt")
     if not res.errors:
         res.measures["sheet_frames"] = contact_sheet(video, reel.path("qa", "contact-sheet.jpg"), res.measures["duration"])
-    short_check.write_report(reel, res, None)
     write_json(reel.path("qa", "result.json"), {"errors": res.errors, "warnings": res.warnings, "measures": res.measures})
+    short_check.write_report(reel, res, None)            # last: a first report.md is taken for a finished step
     reel.mark(report_md, video, tl_path)
     reel.update_state(check={"ok": not res.errors, "errors": len(res.errors), "warnings": len(res.warnings)})
     return res

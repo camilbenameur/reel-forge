@@ -49,6 +49,10 @@ def cut_off_ffmpeg(cmd, *args, **kwargs):
     raise KeyboardInterrupt
 
 
+def killed(*args, **kwargs):
+    raise KeyboardInterrupt
+
+
 # --- script ---------------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("language", ["en", "fr"])
@@ -627,6 +631,30 @@ def test_render_only_redoes_changed_shots(root):
     after = {p.name: p.stat().st_mtime_ns for p in reel.path("segments").glob("shot-*.mp4")}
     assert len(after) == 3
     assert sorted(n for n in after if n in segments and after[n] == segments[n]) == sorted(n for n in segments if n.startswith(("shot-001", "shot-002")))
+
+
+def test_first_render_cut_off_before_the_subtitles_is_completed(root, monkeypatch):
+    reel = tiny_reel(root)
+    for step in ("voice", "images", "timeline"):
+        lf_cli.run_step(step, reel)
+    with monkeypatch.context() as m:
+        m.setattr(render, "write_text_atomic", killed)
+        with pytest.raises(KeyboardInterrupt):
+            render.run(reel)
+    render.run(reel)
+    assert reel.exists("render.mp4") and reel.exists("subtitles.srt")
+
+
+def test_first_check_cut_off_before_its_result_is_redone(root, monkeypatch):
+    from reelforge.longform import check
+    reel = tiny_reel(root)
+    for step in ("voice", "images", "timeline", "render"):
+        lf_cli.run_step(step, reel)
+    with monkeypatch.context() as m:
+        m.setattr(check, "write_json", killed)
+        with pytest.raises(KeyboardInterrupt):
+            check.run(reel)
+    assert check.run(reel).errors == []
 
 
 def test_check_catches_a_wrong_render(root):

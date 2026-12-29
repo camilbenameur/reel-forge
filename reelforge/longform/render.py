@@ -162,10 +162,10 @@ def run(reel: Reel, force: bool = False) -> str:
         tmp = out.with_name("render.part.mp4")
         _ffmpeg("-i", str(silent), "-i", str(voice), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                 "-t", f"{seconds:.3f}", "-movflags", "+faststart", str(tmp))
-        tmp.replace(out)
     except media.MediaError as exc:
         raise ReelError(f"render: assembly failed: {str(exc)[:400]}") from exc
     write_text_atomic(reel.path("subtitles.srt"), srt(tl))
+    tmp.replace(out)                            # last: a first render.mp4 is taken for a finished step
     reel.mark(out, tl_path, voice, manifest)
     reel.update_state(render={"duration": round(seconds, 2), "segments": len(segments)})
     return str(out)
