@@ -57,7 +57,7 @@ def describes_reference(folder: Path) -> bool:
     path = folder / "reference.source"
     if not path.is_file():
         return False
-    m = _SHA256.search(path.read_text(encoding="utf-8"))
+    m = _SHA256.search(path.read_text(encoding="utf-8", errors="replace"))
     wav = folder / "reference.wav"
     if not m or not wav.is_file():
         return True

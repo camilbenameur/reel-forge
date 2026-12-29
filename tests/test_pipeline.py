@@ -201,6 +201,11 @@ def test_a_recording_put_in_place_of_an_invented_voice_is_not_invented(root, fak
     assert package.reference_kind() == "cloned"
 
 
+def test_a_provenance_note_that_is_not_utf8_is_read(reference_voice):
+    (reference_voice / "reference.source").write_bytes("Voix inventée par une IA\n".encode("cp1252"))
+    assert package.reference_kind() == "invented" and voice.reference_warning()
+
+
 def test_design_voice_never_overwrites_a_reference_without_force(root, fake_voice):
     folder = root / "voice-reference"
     folder.mkdir()
