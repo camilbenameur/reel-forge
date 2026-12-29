@@ -238,6 +238,7 @@ class PaidImages:
         return "paid-1"
 
     def generate(self, prompt, out_png, *, width, height, seed):
+        assert out_png.parent.is_dir()                          # a plug-in need not create it
         PaidImages.made.append(out_png.stem)
         images.StubImages().generate(prompt, out_png, width=width, height=height, seed=seed)
         return {"model": "paid-test"}
@@ -285,7 +286,7 @@ def test_inserting_a_shot_pays_for_one_image(root):
     content = {m["key"]: reel.path(m["file"]).read_bytes() for m in first.values()}
     reel.write(insert_first(SMALL), "script.json")
     second = images.run(reel, provider=f"{__name__}:PaidImages")
-    assert len(PaidImages.made) == 4 and reel.ledger.total("images") == pytest.approx(2.0)
+    assert PaidImages.made[3:] == ["shot-001"] and reel.ledger.total("images") == pytest.approx(2.0)
     assert len({m["file"] for m in second.values()}) == 4
     assert [second[f"shot-00{n + 1}"]["key"] for n in (1, 2, 3)] == [first[f"shot-00{n}"]["key"] for n in (1, 2, 3)]
     assert all(reel.path(m["file"]).read_bytes() == content[m["key"]] for m in second.values() if m["key"] in content)
@@ -328,6 +329,25 @@ def test_files_provider_uses_supplied_pictures(root):
     images.StubImages().generate("replaced", folder / "shot-002.png", width=400, height=400, seed=99)
     images.run(reel, provider="files")
     assert reel.state["images"]["generated"] == 1                          # only the replaced picture is redone
+
+
+def test_files_provider_follows_an_inserted_shot(root):
+    reel = tiny_reel(root)
+    folder = reel.path("images-in")
+    folder.mkdir()
+    for n in (1, 2, 3):
+        images.StubImages().generate(f"x{n}", folder / f"shot-00{n}.png", width=400, height=400, seed=n)
+    first = images.run(reel, provider="files")
+    content = [reel.path(m["file"]).read_bytes() for m in first.values()]
+    reel.write(insert_first(SMALL), "script.json")
+    for n in (3, 2, 1):                                                    # the user renames the pictures after their shots
+        (folder / f"shot-00{n}.png").rename(folder / f"shot-00{n + 1}.png")
+    images.StubImages().generate("new", folder / "shot-001.png", width=400, height=400, seed=9)
+    second = images.run(reel, provider="files")
+    assert reel.state["images"]["generated"] == 1
+    assert len({m["file"] for m in second.values()}) == 4
+    after = [reel.path(second[f"shot-00{n}"]["file"]).read_bytes() for n in (1, 2, 3, 4)]
+    assert after[1:] == content and after[0] not in content
 
 
 def test_png_encoder_round_trip(tmp_path):

@@ -5,8 +5,9 @@ checks (silence, truncation, run-on, word error rate for a cloned voice). Becaus
 measured and the picture needs no speech recognition to follow the voice.
 
 Takes are cached in ``voice/shots/`` under a key made of the provider fingerprint and the spoken text: running the step again
-never pays twice for a shot whose text did not change, even when shots were added or removed before it. All the missing takes of a run leave to the provider together
-(``prefetch``, in groups of ``PREFETCH_GROUP``), which is how the GPU provider batches them.
+never pays twice for a shot whose text did not change, even when shots were added or removed before it. All the missing takes
+of a run leave to the provider together (``prefetch``, in groups of ``PREFETCH_GROUP``), which is how the GPU provider batches
+them.
 """
 
 from __future__ import annotations

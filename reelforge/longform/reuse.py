@@ -29,10 +29,11 @@ def kept(entries: Entries, wanted: list[tuple[str, str]], folder: Path) -> Entri
 
 
 def new_file(entries: Entries, shot_id: str, key_digest: str, folder: str, suffix: str) -> str:
-    """Where to write a new take or image: ``<folder>/<shot id><suffix>``, unless another shot now uses that file."""
+    """Where to write a new take or image: ``<folder>/<shot id><suffix>``, or in a sub-folder when another shot now uses that
+    file. The name is always the shot id: an image provider may read it (``files`` does)."""
     used = {e.get("file") for i, e in entries.items() if i != shot_id}
     name, n = f"{folder}/{shot_id}{suffix}", 1
     while name in used:
         n += 1
-        name = f"{folder}/{shot_id}-{key_digest[:8]}{'' if n == 2 else f'-{n}'}{suffix}"
+        name = f"{folder}/{key_digest[:8]}{'' if n == 2 else f'-{n}'}/{shot_id}{suffix}"
     return name

@@ -179,6 +179,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
     for shot, prompt, key in todo:
         name = reuse.new_file(manifest, shot["id"], key, "images", ".png")
         file = reel.folder / name
+        file.parent.mkdir(parents=True, exist_ok=True)
         try:
             details = prov.generate(prompt, file, width=width, height=height, seed=seed_of(shot["id"], prompt)) or {}
         except ImageError as exc:
