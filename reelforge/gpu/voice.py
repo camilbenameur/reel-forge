@@ -173,7 +173,11 @@ class VoiceClient:
         if not segments:
             return []
         ref = {"audio_b64": base64.b64encode(reference.audio).decode("ascii"), "text": reference.text}
-        batch_size = int(batch or os.environ.get("REELFORGE_VOICE_BATCH") or DEFAULT_BATCH)
+        wanted = batch or os.environ.get("REELFORGE_VOICE_BATCH") or DEFAULT_BATCH
+        try:
+            batch_size = int(wanted)
+        except ValueError:
+            raise GPUError(f"REELFORGE_VOICE_BATCH must be an integer, not {wanted!r}", fixable=True) from None
         requests = []
         groups = split_jobs(segments)
         for group in groups:

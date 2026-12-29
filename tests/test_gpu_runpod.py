@@ -454,6 +454,15 @@ def test_prefetched_takes_follow_the_batch_setting(tmp_path, monkeypatch):
     assert list(fake.jobs.values())[1]["request"]["batch"] == 4
 
 
+def test_a_bad_batch_setting_is_named_before_any_job(tmp_path, monkeypatch):
+    fake, c = make()
+    write_reference(tmp_path)
+    monkeypatch.setenv("REELFORGE_VOICE_BATCH", "six")
+    with pytest.raises(providers.ProviderError, match="REELFORGE_VOICE_BATCH must be an integer, not 'six'"):
+        providers.GPUVoice(client=gv.VoiceClient(c), reference_dir=tmp_path).prefetch([("one block", 0)])
+    assert not fake.jobs
+
+
 def test_paid_takes_survive_the_failure_of_another_job_of_the_call(tmp_path):
     def sometimes(f, r):
         return {"ok": False, "error": "boom"} if r["segments"][0]["text"].startswith("b") else voice_output(f, r)
