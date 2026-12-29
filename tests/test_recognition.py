@@ -10,6 +10,16 @@ def test_wer_and_phonetic():
     assert r.wer_phonetic(["claude", "code"], ["cloud", "code"], None, "en") > 0
 
 
+def test_number_cut_by_the_recognizer_is_put_back_together():
+    # faster-whisper returns the separator with the second part of the number, as a word of its own
+    assert r.recognized_tokens(["3", ",5"], "fr") == ["trois", "virgule", "cinq"]
+    assert r.recognized_tokens(["10", "000"], "fr") == ["dix", "mille"]
+    assert r.recognized_tokens(["10", ",000"], "en") == ["ten", "thousand"]
+    assert r.recognized_tokens(["3", ".5"], "en") == ["three", "point", "five"]
+    assert r.recognized_tokens(["$1", ",200"], "en") == ["one", "thousand", "two", "hundred", "dollars"]
+    assert r.recognized_tokens(["in", "2024", ",", "five"], "en") == r.tokens("in 2024, five", "en")
+
+
 def test_match_recognized_and_fallback():
     script = ["Hello", "there,", "twenty-two", "friends."]
     heard = [Word("hello", 0.0, 0.4), Word("there", 0.4, 0.8), Word("twenty", 0.9, 1.2), Word("two", 1.2, 1.5),
