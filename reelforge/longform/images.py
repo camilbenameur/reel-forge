@@ -173,10 +173,13 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
     script = script_mod.load_validated(reel)
     geo = geometry(reel)
     width, height = geo["width"], geo["height"]
-    name = config.image_provider(provider)
-    prov = get_provider(name, reel)
     manifest_path = reel.path("images", "manifest.json")
     previous = read_json(manifest_path, {}) if manifest_path.exists() else {}
+    asked = provider or os.environ.get("REELFORGE_IMAGES", "").strip()
+    if not asked and previous and all(e.get("provider") == "files" for e in previous.values()):
+        provider = "files"                             # free, and it sees the pictures replaced in images-in/
+    name = config.image_provider(provider)
+    prov = get_provider(name, reel)
     if not provider and (kept := paid_images(reel, script, previous, redo=force)):
         if kept != previous:
             write_json(manifest_path, kept)

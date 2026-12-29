@@ -445,6 +445,27 @@ def test_files_provider_uses_supplied_pictures(root):
     assert reel.state["images"]["generated"] == 1                          # only the replaced picture is redone
 
 
+def supplied_pictures(reel):
+    folder = reel.path("images-in")
+    folder.mkdir()
+    for n in (1, 2, 3):
+        images.StubImages().generate(f"x{n}", folder / f"shot-00{n}.png", width=400, height=400, seed=n)
+    return folder
+
+
+def test_replaced_picture_is_seen_without_naming_the_files_provider(root):
+    reel = tiny_reel(root)
+    folder = supplied_pictures(reel)
+    before = images.run(reel, provider="files")
+    assert images.run(reel) == before
+    images.StubImages().generate("replaced", folder / "shot-002.png", width=400, height=400, seed=99)
+    after = images.run(reel)
+    assert [i for i in after if after[i]["sha256"] != before[i]["sha256"]] == ["shot-002"]
+    assert {e["provider"] for e in after.values()} == {"files"}
+    images.run(reel, provider="stub")                                      # named: replaces them, and stays afterwards
+    assert {e["provider"] for e in images.run(reel).values()} == {"stub"}
+
+
 def test_images_without_provider_are_never_replaced_by_placeholders(root, monkeypatch):
     monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "3")
     reel = tiny_reel(root)
