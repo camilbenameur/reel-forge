@@ -62,7 +62,7 @@ def continue_(reel: Reel, force_voice: bool = False, provider: str | None = None
             rejected = (report or {}).get("rejected_beats")
             if rejected:
                 raise ReelError("voice: take(s) refused by the checks for beat(s) " + ", ".join(f"beats[{i}]" for i in rejected)
-                                + ": edit their text in script.json, or run `continue --force-voice` for new takes")
+                                + ": edit their text in script.json, then run `continue` again")
         else:
             result = run_step(name, reel, False)
             if name == "check":

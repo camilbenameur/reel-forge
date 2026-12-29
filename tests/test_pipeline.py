@@ -226,10 +226,14 @@ def test_cli_all_with_approval_stub(root, capsys, monkeypatch):
 
 def test_continue_stops_on_a_refused_voice_take(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.fixed = [Word("nonsense", 0, 1), Word("words", 1, 2)]
+    jobs = []
     for _ in range(2):                                                      # the second run finds voice.wav up to date
-        with pytest.raises(ReelError, match=r"voice: .*beats\[0\]"):
+        with pytest.raises(ReelError, match=r"voice: .*beats\[0\]") as exc:
             cli.continue_(made_script, provider="gpu")
+        assert "--force-voice" not in str(exc.value)                        # same text, same seeds: the same takes paid again
         assert made_script.path("voice.wav").exists() and not made_script.path("words.json").exists()
+        jobs.append(len(fake_voice.jobs))
+    assert jobs[0] == jobs[1] > 0
 
 
 def test_provenance_files_without_an_excerpt_claim_nothing(root):
