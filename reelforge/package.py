@@ -46,15 +46,19 @@ Boxes to tick by hand by the person who publishes, after watching render.mp4. No
 def reference_kind() -> str:
     """Nature of the reference voice, from the files next to reference.wav:
     "invented" (reference.source describes this excerpt: a voice created by AI), "cloned" (reference.consent: the publisher
-    recorded the consent of the person) or "unknown" (no excerpt, or an excerpt with no provenance file: nothing is claimed about it)."""
+    recorded the consent of the person) or "unknown" (no excerpt, or an excerpt with no provenance file: nothing is claimed
+    about it). A reference.source without a SHA-256 is trusted alone; next to a reference.consent the two contradict each
+    other: "unknown"."""
     folder = config.paths().voice_reference
     if not (folder / "reference.wav").is_file():
         return "unknown"
-    if describes_reference(folder):
+    consent = (folder / "reference.consent").is_file()
+    described = describes_reference(folder)
+    if described is None:
+        return "unknown" if consent else "invented"
+    if described:
         return "invented"
-    if (folder / "reference.consent").is_file():
-        return "cloned"
-    return "unknown"
+    return "cloned" if consent else "unknown"
 
 
 def disclosure(language: str = "en", kind: str | None = None) -> str:

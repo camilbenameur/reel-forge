@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 
@@ -172,11 +173,24 @@ def test_disclosure_follows_reference(root, reference_voice):
     assert package.reference_kind() == "unknown"                      # a bare excerpt: no consent is claimed
     assert package.disclosure("en") == package.DISCLOSURES["en"]["unknown"]
     assert "consent" not in package.disclosure("en")
-    (reference_voice / "reference.consent").write_text("Written consent kept by the publisher.\n")
-    assert package.disclosure("en") == package.DISCLOSURES["en"]["cloned"]
     (reference_voice / "reference.source").write_text("INVENTED VOICE\n")
     assert "AI-invented" in package.disclosure("en")
     assert "inventée" in package.disclosure("fr")
+    (reference_voice / "reference.source").unlink()
+    (reference_voice / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    assert package.disclosure("en") == package.DISCLOSURES["en"]["cloned"]
+
+
+def test_a_note_without_a_hash_next_to_a_consent_note_claims_nothing(reference_voice):
+    note = reference_voice / "reference.source"
+    note.write_text("INVENTED VOICE\n")
+    (reference_voice / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
+    excerpt = reference_voice / "reference.wav"
+    note.write_text(f"INVENTED VOICE\nSHA-256: {hashlib.sha256(excerpt.read_bytes()).hexdigest()}\n")      # completed by hand
+    assert package.reference_kind() == "invented" and voice.reference_warning()
+    excerpt.write_bytes(b"RIFFrecording of a person")
+    assert package.reference_kind() == "cloned" and voice.reference_warning() is None
 
 
 def test_design_voice(root, fake_voice, tmp_path):

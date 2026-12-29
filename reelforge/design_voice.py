@@ -51,17 +51,18 @@ def read_source(folder: Path) -> dict[str, str]:
     return out
 
 
-def describes_reference(folder: Path) -> bool:
-    """True when reference.source describes the current reference.wav. The SHA-256 written by ``design-voice`` must match: a
-    recording put in place of the invented voice is not invented. A note without a SHA-256 is trusted as is."""
+def describes_reference(folder: Path) -> bool | None:
+    """Whether reference.source describes the current reference.wav. The SHA-256 written by ``design-voice`` decides: a
+    recording put in place of the invented voice is not invented. None for a note without a SHA-256: nothing ties it to the
+    excerpt."""
     path = folder / "reference.source"
     if not path.is_file():
         return False
     m = _SHA256.search(path.read_text(encoding="utf-8", errors="replace"))
+    if not m:
+        return None
     wav = folder / "reference.wav"
-    if not m or not wav.is_file():
-        return True
-    return hashlib.sha256(wav.read_bytes()).hexdigest() == m.group(1).lower()
+    return wav.is_file() and hashlib.sha256(wav.read_bytes()).hexdigest() == m.group(1).lower()
 
 
 def parse_seeds(raw: str | None) -> list[int]:

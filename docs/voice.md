@@ -15,9 +15,9 @@ Select with `REELFORGE_VOICE` or `voice --provider`. The default is `stub`.
 ## Reference voice
 
 `voice-reference/reference.wav` (1 to 60 s, mono) and `reference.txt` (its exact transcript) travel with every request.
-`reference.source` describes an invented voice (description, seed, date, model); `reference.consent` exists only for a real
-person's voice and says who consented, when, and where the written consent is kept. Without it the caption says "generated
-voice" and never claims a consent. Audio is never committed.
+`reference.source` describes an invented voice (description, seed, date, model, SHA-256 of the excerpt); `reference.consent`
+exists only for a real person's voice and says who consented, when, and where the written consent is kept. Without it the
+caption says "generated voice" and never claims a consent. Audio is never committed.
 
 Invent a voice (no person cloned):
 
