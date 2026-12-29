@@ -152,6 +152,22 @@ def test_cap_reached_take_refused(made_script, reference_voice, fake_voice, fake
     assert all(b["attempts"] == 2 for b in rep["blocks"])      # the run-on take was refused, redone with another seed
 
 
+def test_block_of_the_previous_text_is_not_reused_after_a_cut_off_choice(made_script, reference_voice, fake_voice, fake_whisper):
+    fake_whisper.texts = spoken_blocks(made_script)
+    before = voice.run(made_script, provider="gpu")["blocks"][0]["duration"]
+    script = script_mod.load(made_script)
+    script["beats"][0]["text"] += " And this is some more text."
+    made_script.write(script, "script.json")
+    fake_whisper.texts = spoken_blocks(made_script)
+
+    def cut_off(path, text):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        voice.run(made_script, provider="gpu", takes=2, score=cut_off)
+    assert voice.run(made_script, provider="gpu")["blocks"][0]["duration"] > before + 1
+
+
 def test_wer_refuses_bad_take(made_script, reference_voice, fake_voice, fake_whisper):
     from reelforge.recognition import Word
     fake_whisper.fixed = [Word("nonsense", 0, 1), Word("words", 1, 2)]

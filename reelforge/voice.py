@@ -270,6 +270,8 @@ def _block_takes(provider: VoiceProvider, reel: Reel, j: int, spoken: str, n: in
                 takes.append({"k": k, "attempt": a, "info": info, "words": _words_json(words), "score": None, "wer": None})
             elif missing > 0:
                 log.warning("block %d: only %d valid take(s) out of %d requested", j, sum(p["info"]["ok"] for p in takes), n)
+            if entry.get("key") != key:                 # the block file holds another text until the best take is copied
+                reel.path("voice", f"block-{j:02d}.wav").unlink(missing_ok=True)
             record(j, {"key": key, "info": takes[-1]["info"], "words": takes[-1]["words"],
                        "takes": [dict(p) for p in takes]})                              # GPU paid for: keep the takes at once
     if len(takes) > 1 or rechoose:
