@@ -140,10 +140,11 @@ or an entry of the built-in table), then select it with `REELFORGE_GPU_PROVIDER=
 account: `reelforge/gpu/providers/runpod_fake.py` shows the pattern.
 | Scale | 0 to 2 workers; nothing runs and nothing is billed at rest |
 
-The client uses only the standard library, cancels jobs on timeout, polling failure or Ctrl-C, retries transient errors, and
-bounds job size. Every finished job is logged to the reel's `costs.jsonl` and to a machine-wide ledger
-(`~/.config/reelforge/gpu-spend.jsonl`) that carries the daily cap: a call is refused before submission if its conservative
-estimate would pass `REELFORGE_GPU_DAILY_CAP`.
+The client uses only the standard library, cancels jobs on timeout, polling failure, Ctrl-C or SIGTERM (a warning names a job
+that could not be cancelled), retries transient errors, and bounds job size. Every finished job is logged to the reel's
+`costs.jsonl` and to a machine-wide ledger (`~/.config/reelforge/gpu-spend.jsonl`) that carries the daily cap: a call is refused
+before submission if its conservative estimate would pass `REELFORGE_GPU_DAILY_CAP`. That ledger also gets each job as soon as it
+is submitted, so a job left behind by a killed process counts in the cap and is listed by `gpu costs`.
 
 ## Commands
 

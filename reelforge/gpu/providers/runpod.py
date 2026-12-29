@@ -12,8 +12,9 @@ on the fixed id "flash"; no endpoint id is stored here.
     POST {base}/flash/cancel/{job}
 
 Guarantees:
-- a job that exceeds its time limit, or whose polling fails, or that is interrupted (Ctrl-C), is CANCELLED before the error is
-  raised (never an orphan billed computation);
+- a job that exceeds its time limit, or whose polling fails, or that is interrupted (Ctrl-C, SIGTERM through the CLI), is
+  CANCELLED before the error is raised; if RunPod does not confirm, it is journaled as CANCEL_FAILED, charged up to the
+  execution time limit, and a warning gives its id: it may still be billing;
 - every job that ends (completed, failed, timed out, cancelled) is journaled, with an estimate when RunPod gave no timing; its
   id and planned cost are journaled as soon as it is submitted, for the case where the process is killed;
 - transient errors (network, 429, 5xx) are retried with growing waits; errors in the request itself are never retried. A

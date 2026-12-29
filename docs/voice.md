@@ -32,9 +32,10 @@ Candidates are written to `voice-reference/candidates/`; the best-scoring one be
 
 `workers/voice/app.py` defines the serverless app `reelforge-voice` (written for the bundled provider adapter, SDK 2, `@app.queue`):
 
-- `voice`: cloning. Takes several texts and several takes of the same text in one request and generates them in one batched
-  pass. The token cap is proportional to the text length; a take that hits the cap without an end token is flagged
-  `cap_reached` and refused by the pipeline. The response is capped at about 9 MB (audio of capped takes is dropped first).
+- `voice`: cloning. Takes several texts and several takes of the same text in one request and generates them in passes of
+  `batch` segments (`REELFORGE_VOICE_BATCH`; unset, the number of takes per text, so one by one by default). The token cap is
+  proportional to the text length; a take that hits the cap without an end token is flagged `cap_reached` and refused by the
+  pipeline. The response is capped at about 9 MB (audio of capped takes is dropped first).
 - `voice_design`: invents a voice from a text description (Qwen3-TTS VoiceDesign), one candidate per seed, with the same token
   cap and response limit; `design-voice` never retains a candidate that hit the cap or lost its audio.
 - Cards are named one by one (16 GB first, then 24 GB), never MIG slices, where the PyTorch allocator fails.
@@ -46,9 +47,13 @@ Only the text and the reference excerpt are sent: no key, no personal data.
 ## Client
 
 `reelforge/gpu/voice.py` sends jobs through the `GPUProvider` interface (see Providers in the README); the HTTP details live in
-the adapter, using only the standard library. Every adapter cancels jobs on timeout, polling failure and Ctrl-C and logs each
-job; the bundled one also retries transient errors, redacts secrets in errors, and the client bounds job size (all segments
-counted).
+the adapter, using only the standard library. Every adapter cancels jobs on timeout, polling failure and interruption (Ctrl-C;
+SIGTERM, which the CLI turns into one) and logs each job; the bundled one also retries transient errors, redacts secrets in
+errors, and the client bounds job size (all segments counted). A job that could not be cancelled is logged as `CANCEL_FAILED`,
+and a warning gives its id: stop it from the provider console.
+
+Takes are written to the reel's `voice/raw/` as soon as their job has completed, and removed at the end of the step: a run
+stopped or failed in between finds them again instead of paying twice (`--force` drops them).
 
 ## Strategy: takes and splitting
 
