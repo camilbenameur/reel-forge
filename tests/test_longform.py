@@ -513,6 +513,17 @@ def test_supplied_picture_cut_off_while_written_is_not_reused(root, monkeypatch)
     assert reel.path("images", "shot-001.png").read_bytes() == whole
 
 
+def test_paid_pictures_survive_a_run_with_the_stub(root, monkeypatch):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "9")
+    reel = tiny_reel(root)
+    PaidImages.made.clear()
+    name = f"{__name__}:PaidImages"
+    paid = images.run(reel, provider=name)
+    images.run(reel, provider="stub")
+    assert images.run(reel, provider=name) == paid
+    assert len(PaidImages.made) == 3 and reel.ledger.total("images") == pytest.approx(1.5)
+
+
 def test_images_without_provider_are_never_replaced_by_placeholders(root, monkeypatch):
     monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "3")
     reel = tiny_reel(root)
@@ -655,6 +666,20 @@ def test_first_check_cut_off_before_its_result_is_redone(root, monkeypatch):
         with pytest.raises(KeyboardInterrupt):
             check.run(reel)
     assert check.run(reel).errors == []
+
+
+def test_thumbnail_cut_off_while_written_is_redone(root, monkeypatch):
+    from reelforge.longform import package
+    reel = tiny_reel(root)
+    reel.write({**fake_timeline(), "sections": [{"id": "a", "title": "A", "start": 0, "end": 7.5}]}, "timeline.json")
+    reel.path("render.mp4").write_bytes(b"video")
+    with monkeypatch.context() as m:
+        m.setattr(media, "run", cut_off_ffmpeg)
+        with pytest.raises(KeyboardInterrupt):
+            package.run(reel)
+    monkeypatch.setattr(media, "run", lambda cmd, *args, **kwargs: Path(cmd[-1]).write_bytes(b"whole"))
+    package.run(reel)
+    assert reel.path("thumbnail.jpg").read_bytes() == b"whole"
 
 
 def test_check_catches_a_wrong_render(root):

@@ -118,6 +118,25 @@ def test_forced_rechoose_keeps_the_paid_takes(made_script, reference_voice, fake
     assert list(made_script.read("voice", "cache.json")) == list(cached) and len(fake_voice.jobs) == jobs
 
 
+def test_failed_force_keeps_the_takes_not_redone_yet(made_script, monkeypatch):
+    voice.run(made_script)
+    calls, original = [], providers.Stub.synthesize
+
+    def failing(self, text, attempt=0):
+        calls.append(text)
+        if len(calls) == 2:
+            raise providers.ProviderError("network down")
+        return original(self, text, attempt)
+
+    monkeypatch.setattr(providers.Stub, "synthesize", failing)
+    with pytest.raises(ReelError, match="network down"):
+        voice.run(made_script, force=True)
+    assert not made_script.is_fresh(made_script.path("voice.wav"), made_script.path("script.json"))
+    assert sorted(made_script.read("voice", "cache.json")) == ["0", "2", "3", "4", "5"]
+    voice.run(made_script)
+    assert len(calls) == 3                                      # only the beat that failed
+
+
 def test_reference_change_invalidates_cache(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.texts = spoken_blocks(made_script)
     voice.run(made_script, provider="gpu")
@@ -150,6 +169,33 @@ def test_cap_reached_take_refused(made_script, reference_voice, fake_voice, fake
     rep = voice.run(made_script, provider="gpu")
     assert all(b["ok"] for b in rep["blocks"])
     assert all(b["attempts"] == 2 for b in rep["blocks"])      # the run-on take was refused, redone with another seed
+
+
+def test_run_on_take_of_a_failed_run_is_still_refused(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    from reelforge import costs
+    from reelforge.testing import voice_output
+    fake_whisper.texts = spoken_blocks(made_script)
+
+    def run_on(function, request):
+        out = voice_output(function, request)
+        for s in out["segments"]:
+            s["cap_reached"] = True
+        return out
+
+    def cap(*args, **kwargs):
+        if fake_voice.jobs:
+            raise costs.BudgetExceeded("daily GPU cap reached")
+
+    fake_voice.output = run_on
+    with monkeypatch.context() as m:
+        m.setattr(costs, "check_gpu_budget", cap)
+        with pytest.raises(ReelError, match="daily GPU cap"):
+            voice.run(made_script, provider="gpu")
+    assert len(fake_voice.jobs) == 1
+    fake_voice.output = voice_output
+    rep = voice.run(made_script, provider="gpu")
+    assert all(b["ok"] and b["attempts"] == 2 for b in rep["blocks"])
+    assert len(fake_voice.jobs) == 1 + len(rep["blocks"])       # the retries only: the first takes are not paid again
 
 
 def test_block_of_the_previous_text_is_not_reused_after_a_cut_off_choice(made_script, reference_voice, fake_voice, fake_whisper):
