@@ -1,8 +1,9 @@
 """Long-form check: objective measurements of render.mp4 against timeline.json, a contact sheet, qa/report.md.
 
-Errors block ``package``: no video or audio track, wrong dimensions or frame rate, duration off the timeline by more than
-half a second, an audio track far shorter than the video. Warnings do not: loudness away from -14 LUFS, shots whose voice take
-the voice step flagged. The contact sheet (about 60 frames, one every few seconds) is for the human render review.
+Errors stop ``long continue`` and ``long all`` before ``package`` (not the ``long package`` command): no video or audio track,
+wrong dimensions or frame rate, duration off the timeline by more than half a second, an audio track far shorter than the video.
+Warnings do not: loudness away from -14 LUFS, shots whose voice take the voice step flagged. The contact sheet (about 60 frames,
+one every few seconds) is for the human render review.
 """
 
 from __future__ import annotations
