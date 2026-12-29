@@ -188,7 +188,7 @@ class VoiceClient:
         return takes
 
     def design(self, description: str, text: str, language: str = "en", seeds: list[int] | None = None, *,
-               format_: str = "wav", timeout_s: float = 1800.0) -> list[Take]:
+               format_: str = "flac", timeout_s: float = 1800.0) -> list[Take]:
         """One invented-voice candidate per seed (at most 8 per call)."""
         picked = list(seeds or [0])[:MAX_DESIGN_SEEDS]
         if self.check_budget:

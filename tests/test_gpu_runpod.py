@@ -425,7 +425,7 @@ def test_design_sends_at_most_eight_seeds(tmp_path):
     fake, c = make()
     cands = gv.VoiceClient(c).design("A calm low voice.", "Some text to say.", seeds=list(range(12)))
     req = next(iter(fake.jobs.values()))["request"]
-    assert req["seeds"] == list(range(8)) and req["language"] == "en" and req["format"] == "wav"
+    assert req["seeds"] == list(range(8)) and req["language"] == "en" and req["format"] == "flac"
     assert req["description"] == "A calm low voice." and len(cands) == 8
     assert fake.jobs["job-0"]["function"] == "voice_design"
     assert gv.VoiceClient(c).design("d", "t")[0].seed == 0
@@ -633,6 +633,26 @@ def test_worker_lightens_oversized_responses_dropping_run_on_takes_first(worker,
     outs = [mk(5, False), mk(30, False), mk(9, False)]
     worker._lighten(outs)
     assert [o["audio_dropped"] for o in outs] == [False, True, False]
+
+
+def test_worker_caps_and_lightens_the_voice_design_response(worker, monkeypatch):
+    calls = []
+
+    class Model:
+        def generate_voice_design(self, **kw):
+            calls.append(kw)
+            seconds = 1 if len(calls) == 1 else 60          # the second candidate runs on
+            return [np.zeros(8000 * seconds, dtype=np.float32)], 8000
+
+    monkeypatch.setattr(worker, "_seed", lambda seed: None)                # no torch here
+    monkeypatch.setitem(worker._STATE, "design", Model())
+    monkeypatch.setattr(worker, "RESPONSE_MAX_BYTES", 1000)               # 1 s of silence fits, 60 s do not
+    text = "Some text to say."
+    r = worker.voice_design({"description": "A calm voice.", "text": text, "seeds": [1, 2], "format": "flac"})
+    assert r["ok"], r
+    assert [c["max_new_tokens"] for c in calls] == [worker.token_cap(text)] * 2
+    assert [c["cap_reached"] for c in r["candidates"]] == [False, True]
+    assert [c["audio_dropped"] for c in r["candidates"]] == [False, True] and r["candidates"][1]["audio_b64"] is None
 
 
 def test_worker_validates_requests_without_a_gpu(worker):

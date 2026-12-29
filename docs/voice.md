@@ -35,7 +35,8 @@ Candidates are written to `voice-reference/candidates/`; the best-scoring one be
 - `voice`: cloning. Takes several texts and several takes of the same text in one request and generates them in one batched
   pass. The token cap is proportional to the text length; a take that hits the cap without an end token is flagged
   `cap_reached` and refused by the pipeline. The response is capped at about 9 MB (audio of capped takes is dropped first).
-- `voice_design`: invents a voice from a text description (Qwen3-TTS VoiceDesign).
+- `voice_design`: invents a voice from a text description (Qwen3-TTS VoiceDesign), one candidate per seed, with the same token
+  cap and response limit; `design-voice` never retains a candidate that hit the cap or lost its audio.
 - Cards are named one by one (16 GB first, then 24 GB), never MIG slices, where the PyTorch allocator fails.
 - Scaling: 0 to 2 workers, second worker only after a job waited 60 s (queue delay scaler), idle timeout 90 s.
 - The model is staged with the provider SDK's model cache; the `sox` package has no Linux wheel and is replaced by an empty stub module.
