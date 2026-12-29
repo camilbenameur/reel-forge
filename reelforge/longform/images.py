@@ -116,9 +116,11 @@ class FileImages:
     def generate(self, prompt: str, out_png: Path, *, width: int, height: int, seed: int) -> dict[str, Any]:
         source = self.find(out_png.stem)
         out_png.parent.mkdir(parents=True, exist_ok=True)
+        partial = out_png.with_name(f"{out_png.stem}.part.png")           # cut off midway, it never stands for the picture
         media.run([media.find_binary("ffmpeg"), "-y", "-v", "error", "-i", str(source), "-vf",
                    f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}", "-frames:v", "1",
-                   str(out_png)])
+                   str(partial)])
+        partial.replace(out_png)
         return {"source": source.name}
 
     def content_key(self, shot_id: str) -> str:

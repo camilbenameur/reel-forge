@@ -7,6 +7,7 @@ tiny videos (a few seconds at a few frames per second) so that ffmpeg stays fast
 import copy
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -40,6 +41,12 @@ def tiny_reel(root, script=None, minutes=2.0):
     reel.update_state(fps=10, script={"duration_checked": False})
     reel.write(script or SMALL, "script.json")
     return reel
+
+
+def cut_off_ffmpeg(cmd, *args, **kwargs):
+    """Stands for ``media.run``: the process is killed when ffmpeg has written the start of its output."""
+    Path(cmd[-1]).write_bytes(b"half")
+    raise KeyboardInterrupt
 
 
 # --- script ---------------------------------------------------------------------------------------------------------------------
@@ -487,6 +494,19 @@ def test_replaced_picture_is_seen_without_naming_the_files_provider(root):
     assert {e["provider"] for e in after.values()} == {"files"}
     images.run(reel, provider="stub")                                      # named: replaces them, and stays afterwards
     assert {e["provider"] for e in images.run(reel).values()} == {"stub"}
+
+
+def test_supplied_picture_cut_off_while_written_is_not_reused(root, monkeypatch):
+    reel = tiny_reel(root)
+    supplied_pictures(reel)
+    images.run(reel, provider="files")
+    whole = reel.path("images", "shot-001.png").read_bytes()
+    with monkeypatch.context() as m:
+        m.setattr(media, "run", cut_off_ffmpeg)
+        with pytest.raises(KeyboardInterrupt):
+            images.run(reel, provider="files", force=True)
+    images.run(reel, provider="files")
+    assert reel.path("images", "shot-001.png").read_bytes() == whole
 
 
 def test_images_without_provider_are_never_replaced_by_placeholders(root, monkeypatch):
