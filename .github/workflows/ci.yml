@@ -60,5 +60,5 @@ jobs:
         run: |
           node ../reelforge/node/export-catalog.mjs ..
           git diff --exit-code -- scenes.catalog.json
-      - name: Render one still of all the scenes
+      - name: The studio bundles and renders one frame
         run: npm run still:scenes
