@@ -124,6 +124,27 @@ def test_render_requires_node_modules(aligned):
         render.run(aligned)
 
 
+def test_render_corrects_the_audio_lag(aligned, root, monkeypatch):
+    mouth.run(aligned)
+    timeline.run(aligned)
+    (root / "studio" / "node_modules").mkdir()
+    real, ff, wav, lags = subprocess.run, media.find_binary("ffmpeg"), aligned.path("voice.wav"), []
+
+    def run(cmd, *a, **kw):
+        if not cmd[0].endswith("npx"):
+            return real(cmd, *a, **kw)
+        out = aligned.path("render.mp4")
+        real([ff, "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=white:s=64x64:r=30:d=12", "-i", wav, "-af", "adelay=60:all=1",
+              "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", out], check=True)
+        lags.append(render.measure_lag(out, wav, ff))
+        return subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+    monkeypatch.setattr(render.subprocess, "run", run)
+    render.run(aligned)
+    assert lags and lags[0] > 0.04
+    assert abs(render.measure_lag(aligned.path("render.mp4"), wav, ff)) < 0.015
+
+
 def test_render_check_package(aligned, root, monkeypatch):
     mouth.run(aligned)
     timeline.run(aligned)
