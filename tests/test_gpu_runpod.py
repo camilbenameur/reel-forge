@@ -315,6 +315,30 @@ def test_an_unreadable_error_body_does_not_stop_the_cancellations():
     assert c.cancel("voice", "job-1") is False
 
 
+def test_completed_siblings_are_delivered_after_every_cancellation():
+    def sometimes(f, r):
+        return {"ok": False, "error": "boom"} if r["segments"][0]["text"] == "bad" else voice_output(f, r)
+    fake = FakeRunPod(sometimes)
+    c = client(fake)
+    submit = c.submit
+
+    def quick(function, request):
+        job = submit(function, request)
+        fake.jobs[job]["n"] = 0 if request["segments"][0]["text"] == "slow" else 10       # the others end at once
+        return job
+    c.submit = quick
+    delivered = []
+
+    def on_result(i, res):
+        delivered.append((i, res.job, len(fake.cancelled)))
+        if i == 2:
+            raise OSError("disk full")
+    with pytest.raises(OSError, match="disk full"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("ok", "bad", "late", "slow")], on_result=on_result)
+    assert delivered == [(0, "job-0", 0), (2, "job-2", 1)]                 # job-3 was cancelled before job-2 was handed over
+    assert fake.cancelled == ["job-3"]
+
+
 def test_failed_cancellation_is_reported_and_charged_to_the_time_limit(caplog):
     journal = Journal()
     fake = FakeRunPod(voice_output)
@@ -402,6 +426,29 @@ def test_prefetched_takes_follow_the_batch_setting(tmp_path, monkeypatch):
     monkeypatch.setenv("REELFORGE_VOICE_BATCH", "4")
     prov.prefetch([("third block", 0), ("fourth block", 0)])
     assert list(fake.jobs.values())[1]["request"]["batch"] == 4
+
+
+def test_paid_takes_survive_the_failure_of_another_job_of_the_call(tmp_path):
+    def sometimes(f, r):
+        return {"ok": False, "error": "boom"} if r["segments"][0]["text"].startswith("b") else voice_output(f, r)
+    write_reference(tmp_path)
+    # one job each (2000 characters at most per job), durations all different
+    texts = [" ".join([letter * 100] * words) for letter, words in (("g", 11), ("b", 12), ("l", 13))]
+    fake, c = make(sometimes)
+    reel = tmp_path / "reel"
+    prov = providers.GPUVoice(client=gv.VoiceClient(c), reference_dir=tmp_path, reel_dir=reel)
+    c._sleep = lambda s: [j.update(n=10) for j in fake.jobs.values()]      # the last job ends while the second one fails
+    with pytest.raises(providers.ProviderError, match="boom"):
+        prov.prefetch([(t, 0) for t in texts])
+    assert len(fake.jobs) == 3 and fake.cancelled == [] and len(list(reel.rglob("*.wav"))) == 2
+
+    fake2, c2 = make()                               # the next run buys the failed take only, each text finds its own take
+    again = providers.GPUVoice(client=gv.VoiceClient(c2), reference_dir=tmp_path, reel_dir=reel)
+    again.prefetch([(t, 0) for t in texts])
+    assert [j["request"]["segments"][0]["text"] for j in fake2.jobs.values()] == [texts[1]]
+    for t in texts:
+        x, sr = sf.read(io.BytesIO(again.synthesize(t)))
+        assert abs(len(x) / sr - len(t.split()) * 0.35) < 0.01
 
 
 def test_the_plan_estimate_covers_takes_generated_one_by_one():

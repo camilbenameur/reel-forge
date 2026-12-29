@@ -17,7 +17,7 @@ import io
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .. import costs
 from . import registry
@@ -164,14 +164,19 @@ class VoiceClient:
         self.check_budget = check_budget
 
     def clone(self, segments: list[Segment], reference: Reference, language: str = "en", batch: int | None = None, *,
-              format_: str = "flac", max_tokens: int | None = None, timeout_s: float = 1800.0) -> list[Take]:
-        """One job per batch of segments, all submitted at once (several workers in parallel); segment order kept."""
+              format_: str = "flac", max_tokens: int | None = None, timeout_s: float = 1800.0,
+              on_takes: Callable[[int, list[Take]], None] | None = None) -> list[Take]:
+        """One job per batch of segments, all submitted at once (several workers in parallel); segment order kept.
+
+        `on_takes(first, takes)` gets the takes of each job as soon as it has completed (`first`: index of its first segment),
+        including when another job fails and the call raises."""
         if not segments:
             return []
         ref = {"audio_b64": base64.b64encode(reference.audio).decode("ascii"), "text": reference.text}
         batch_size = int(batch or os.environ.get("REELFORGE_VOICE_BATCH") or DEFAULT_BATCH)
         requests = []
-        for group in split_jobs(segments):
+        groups = split_jobs(segments)
+        for group in groups:
             d: dict[str, Any] = {"reference": ref, "language": language, "format": format_, "batch": batch_size,
                                  "segments": [s.request() for s in group]}
             if max_tokens:
@@ -179,7 +184,13 @@ class VoiceClient:
             requests.append(d)
         if self.check_budget:           # before any job is sent: the whole call must fit under the daily cap
             costs.check_gpu_budget(self.client.plan_estimate(len(requests), len(segments)))
-        results = self.client.call_many(self.function, requests, timeout_s=timeout_s)
+
+        def deliver(n: int, res: Result) -> None:
+            done = _takes(res, "segments")
+            if len(done) == len(groups[n]):                    # else nothing tells which segment is missing
+                on_takes(sum(len(g) for g in groups[:n]), done)
+
+        results = self.client.call_many(self.function, requests, timeout_s=timeout_s, on_result=deliver if on_takes else None)
         takes: list[Take] = []
         for res in results:
             takes.extend(_takes(res, "segments"))

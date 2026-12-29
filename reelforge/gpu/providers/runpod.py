@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ... import costs, secrets
-from ..base import GPUError, Journal, Result
+from ..base import GPUError, Journal, OnResult, Result
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKER_DIR = ROOT / "workers" / "voice"
@@ -74,6 +74,7 @@ class RunPodProvider:
         self._open, self._sleep, self._clock = opener, sleep, clock
         self._journal = journal
         self._settled: set[str] = set()       # jobs that ended or were cancelled: journaled once, cancelled once
+        self._late: dict[str, Result] = {}    # jobs found completed when they were about to be cancelled
 
     @staticmethod
     def credentials_problem() -> str | None:
@@ -215,8 +216,11 @@ class RunPodProvider:
             last = {}
         if last.get("status") in FINAL:                 # it ended in the meantime: nothing to cancel, its real times are known
             output = last.get("output")
-            self._record(function, job, last["status"], output if isinstance(output, dict) else {},
-                         round((last.get("delayTime") or 0) / 1000, 3), round((last.get("executionTime") or 0) / 1000, 3), start)
+            res = self._record(function, job, last["status"], output if isinstance(output, dict) else {},
+                               round((last.get("delayTime") or 0) / 1000, 3),
+                               round((last.get("executionTime") or 0) / 1000, 3), start)
+            if last["status"] == "COMPLETED" and res.output.get("ok"):
+                self._late[job] = res
             return
         cancelled = self.cancel(function, job)
         elapsed = round(max(0.0, self._clock() - start), 3)
@@ -270,19 +274,30 @@ class RunPodProvider:
         job = self.submit(function, request)
         return self.wait(function, job, timeout_s=timeout_s, t0=t0)
 
-    def call_many(self, function: str, requests: list[dict[str, Any]], *, timeout_s: float = 1800.0) -> list[Result]:
+    def call_many(self, function: str, requests: list[dict[str, Any]], *, timeout_s: float = 1800.0,
+                  on_result: OnResult | None = None) -> list[Result]:
         """Submit every request at once (RunPod spreads them over its workers), then wait for each; order kept.
 
-        If one fails, the jobs still running are cancelled (and journaled with an estimate) before the error is raised."""
+        If one fails, the jobs still running are cancelled (and journaled with an estimate) before the error is raised.
+        `on_result` gets each successful result as soon as it is known, and those of the jobs found completed at that point."""
         t0 = self._clock()
         jobs: list[str] = []
         try:
             for r in requests:
                 jobs.append(self.submit(function, r))
-            return [self.wait(function, j, timeout_s=timeout_s, t0=t0) for j in jobs]
+            results = []
+            for i, j in enumerate(jobs):
+                results.append(self.wait(function, j, timeout_s=timeout_s, t0=t0))
+                if on_result is not None:
+                    on_result(i, results[-1])
+            return results
         except BaseException:
-            for j in jobs:
+            for j in jobs:                         # every cancellation first: the callback may be slow, or fail
                 self._abandon(function, j, t0)
+            for i, j in enumerate(jobs):
+                late = self._late.pop(j, None)
+                if late is not None and on_result is not None:
+                    on_result(i, late)
             raise
 
 

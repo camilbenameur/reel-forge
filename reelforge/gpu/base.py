@@ -35,6 +35,7 @@ class Result:
 
 
 Journal = Callable[[str, Result], None]
+OnResult = Callable[[int, Result], None]        # index of the request in `call_many`, its result
 
 
 @runtime_checkable
@@ -61,8 +62,12 @@ class GPUProvider(Protocol):
     def call(self, function: str, request: dict[str, Any], *, timeout_s: float = 1800.0) -> Result:
         """``submit`` then ``wait``."""
 
-    def call_many(self, function: str, requests: list[dict[str, Any]], *, timeout_s: float = 1800.0) -> list[Result]:
-        """Submit every request at once, then wait for each; order kept; the jobs still running are cancelled on failure."""
+    def call_many(self, function: str, requests: list[dict[str, Any]], *, timeout_s: float = 1800.0,
+                  on_result: OnResult | None = None) -> list[Result]:
+        """Submit every request at once, then wait for each; order kept; the jobs still running are cancelled on failure.
+
+        `on_result` is called once with each successful result, even when the call ends up raising: a job that completed is
+        paid for, its output must not be lost with the failure of another one."""
 
     # --- management (``python -m reelforge.gpu``); `deploy` and `undeploy` are static: they need no credentials to be built ---
     @staticmethod

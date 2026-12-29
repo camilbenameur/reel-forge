@@ -203,9 +203,15 @@ class GPUVoice(VoiceProvider):
                 raise ProviderError(str(exc)) from exc
         return self._client
 
-    def _clone(self, segments, batch: int | None):
+    def _buy(self, order: list[tuple[str, int]], batch: int | None) -> None:
+        """One ``clone`` call for these takes (text, attempt). Each one is kept as soon as its job has completed: when another
+        job of the call fails, what is already paid for is not lost."""
+        def keep(first: int, takes: list) -> None:
+            for (text, attempt), take in zip(order[first:], takes):
+                self._keep(text, attempt, take)
         try:
-            return self._voice_client().clone(segments, self.reference, language=self.language, batch=batch)
+            self._voice_client().clone([self._segment(t, a) for t, a in order], self.reference, language=self.language,
+                                       batch=batch, on_takes=keep)
         except (GPUError, costs.BudgetExceeded) as exc:
             raise ProviderError(str(exc)) from exc
 
@@ -229,9 +235,7 @@ class GPUVoice(VoiceProvider):
         order = [(t, a) for t, attempts in by_text.items() for a in attempts]
         log.info("GPU voice: %d take(s) of %d text(s) in one call (batch %s)", len(order), len(by_text),
                  batch or "from REELFORGE_VOICE_BATCH")
-        takes = self._clone([self._segment(t, a) for t, a in order], batch)
-        for (text, attempt), take in zip(order, takes):
-            self._keep(text, attempt, take)
+        self._buy(order, batch)
 
     # --- paid takes on disk: a run stopped between the purchase and the checks finds them again ---
     def _raw_dir(self) -> Path | None:
@@ -287,7 +291,7 @@ class GPUVoice(VoiceProvider):
 
     def synthesize(self, text: str, attempt: int = 0) -> bytes:
         if (text, attempt) not in self._memory and not self._recall(text, attempt):
-            self._keep(text, attempt, self._clone([self._segment(text, attempt)], 1)[0])
+            self._buy([(text, attempt)], 1)
         return self._memory.pop((text, attempt))
 
 
