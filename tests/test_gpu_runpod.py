@@ -178,6 +178,19 @@ def test_timeout_cancels_the_job_before_raising():
     assert fake.cancelled == ["job-0"] and e.value.job == "job-0"
 
 
+def test_timeout_message_tells_when_the_job_could_not_be_cancelled():
+    fake = FakeRunPod(voice_output, stuck=True)
+    c = client(fake)
+
+    def opener(req, timeout=None):
+        if "/cancel/" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, io.BytesIO(b"overloaded"))
+        return fake(req, timeout)
+    c._open = opener
+    with pytest.raises(GPUError, match="job-0 not finished after 30 s.*could not be cancelled and may still be billing"):
+        c.call("voice", {"segments": [{"text": "a"}]}, timeout_s=30)
+
+
 def test_worker_failure_carries_correctable_flag():
     fake, c = make(lambda f, r: {"ok": False, "error": "bad ref", "correctable": True})
     with pytest.raises(GPUError, match="bad ref") as e:
