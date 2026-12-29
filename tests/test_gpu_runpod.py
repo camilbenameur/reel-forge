@@ -80,6 +80,19 @@ def test_polling_retries_5xx():
     assert c.wait("voice", job).output["ok"]
 
 
+def test_polling_survives_a_network_cut_of_one_minute():
+    fake = FakeRunPod(voice_output)
+    c = client(fake)
+    job = c.submit("voice", {"segments": [{"text": "a"}]})
+
+    def opener(req, timeout=None):
+        if c._clock() < 60:
+            raise urllib.error.URLError(OSError("network is unreachable"))
+        return fake(req, timeout)
+    c._open = opener
+    assert c.wait("voice", job).output["ok"] and fake.cancelled == []
+
+
 class Truncated:
     """A response whose connection closes before the end of the body."""
 

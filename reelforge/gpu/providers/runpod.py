@@ -51,6 +51,7 @@ APPS = {"voice": "reelforge-voice", "voice_design": "reelforge-voice"}
 FINAL = {"COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"}
 TRANSIENT = {408, 425, 429, 500, 502, 503, 504}
 HTTP_ATTEMPTS = 5
+POLL_ATTEMPTS = 8                  # 106.5 s of waits, not 22.5 s: the job is already paid for, a network cut must not lose it
 EXECUTION_TIMEOUT_S = 900.0        # execution_timeout_ms of the functions in workers/voice/app.py
 
 log = logging.getLogger("reelforge.gpu")
@@ -237,7 +238,7 @@ class RunPodProvider:
         step = 1.0
         try:
             while True:
-                state = self._http("GET", f"status/{job}", function, timeout=60.0)
+                state = self._http("GET", f"status/{job}", function, timeout=60.0, attempts=POLL_ATTEMPTS)
                 status = state.get("status")
                 if status in FINAL:
                     break
