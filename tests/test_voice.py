@@ -128,6 +128,33 @@ def test_missing_recognition_model_stops_before_any_gpu_job(made_script, referen
     assert not fake_voice.jobs
 
 
+def test_recognition_model_that_cannot_be_downloaded_stops_before_any_gpu_job(made_script, reference_voice, fake_voice, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from reelforge import recognition
+
+    def offline(*args, **options):
+        raise OSError("no network")
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=offline))
+    monkeypatch.setattr(recognition, "_MODELS", {})
+    with pytest.raises(ReelError, match="could not be loaded: no network"):
+        voice.run(made_script, provider="gpu")
+    assert not fake_voice.jobs
+
+
+def test_missing_credentials_show_before_the_recognition_model_is_loaded(made_script, reference_voice, monkeypatch):
+    from reelforge import recognition
+    from reelforge.gpu import registry
+    loaded = []
+    monkeypatch.setattr(recognition, "_load_model", loaded.append)
+    with pytest.raises(ReelError) as exc:
+        voice.run(made_script, provider="gpu")
+    assert str(exc.value) == f"voice: {registry.credentials_problem()}"
+    assert loaded == []                                         # a large download on a new machine
+
+
 def test_missing_reference_and_key(made_script, root, monkeypatch):
     with pytest.raises(ReelError, match="reference"):
         voice.run(made_script, provider="gpu")

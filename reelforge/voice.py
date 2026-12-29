@@ -381,9 +381,9 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         # all takes leave together (one GPU call: a batch is much faster than takes one by one)
         requests = _requests_to_prefetch(plan, cache, reel, multi, n_takes, rechoose)
         if requests:
+            probe()
             if prov.whisper_check:
                 recognition.prepare()                   # before any GPU spending
-            probe()
             prov.prefetch(requests)
         from .align import beat_boundaries
         beat_entries, blocks, pieces, t = [], [], [], 0.0

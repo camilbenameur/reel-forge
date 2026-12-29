@@ -212,8 +212,6 @@ def test_voice_with_the_gpu_provider_on_a_fake_transport(root, reference_voice, 
     assert reel.ledger.total("gpu") > 0
 
 
-# --- images ---------------------------------------------------------------------------------------------------------------------
-
 def test_missing_recognition_model_stops_before_any_gpu_job(root, reference_voice, fake_voice, monkeypatch):
     from reelforge import recognition
 
@@ -225,6 +223,19 @@ def test_missing_recognition_model_stops_before_any_gpu_job(root, reference_voic
         lf_voice.run(tiny_reel(root), provider="gpu")
     assert not fake_voice.jobs
 
+
+def test_missing_credentials_show_before_the_recognition_model_is_loaded(root, reference_voice, monkeypatch):
+    from reelforge import recognition
+    from reelforge.gpu import registry
+    loaded = []
+    monkeypatch.setattr(recognition, "_load_model", loaded.append)
+    with pytest.raises(ReelError) as exc:
+        lf_voice.run(tiny_reel(root), provider="gpu")
+    assert str(exc.value) == f"voice: {registry.credentials_problem()}"
+    assert loaded == []                                         # a large download on a new machine
+
+
+# --- images ---------------------------------------------------------------------------------------------------------------------
 
 class PaidImages:
     name = "paid"

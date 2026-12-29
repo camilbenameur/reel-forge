@@ -70,11 +70,11 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
         cache.update(kept)
         missing = [p for p in plan if p["shot"]["id"] not in kept]
         if missing:
-            if prov.whisper_check:
-                recognition.prepare()                   # before any GPU spending
             log.info("voice: %d of %d shots to synthesise with %s", len(missing), len(plan), prov.name)
             if prov.probe_before_take:
                 log.info("voice: %s", prov.probe())
+            if prov.whisper_check:
+                recognition.prepare()                   # before any GPU spending
         for i in range(0, len(missing), PREFETCH_GROUP):
             prov.prefetch([(p["text"], 0) for p in missing[i:i + PREFETCH_GROUP]])
             for p in missing[i:i + PREFETCH_GROUP]:
