@@ -111,7 +111,10 @@ class RunPodProvider:
                     raw = r.read()
                 return json.loads(raw.decode("utf-8") or "{}")
             except urllib.error.HTTPError as exc:
-                detail = exc.read(400).decode("utf-8", "replace").strip()
+                try:
+                    detail = exc.read(400).decode("utf-8", "replace").strip()
+                except (OSError, http.client.HTTPException):
+                    detail = "(unreadable body)"
                 last = GPUError(f"RunPod {method} {path.split('/')[0]}: HTTP {exc.code} {detail}", status=exc.code,
                                 fixable=exc.code in (400, 401, 403, 404, 413, 422))
                 if exc.code not in TRANSIENT or (not safe_to_repeat and exc.code != 429):

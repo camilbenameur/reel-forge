@@ -293,6 +293,28 @@ def test_abandoned_job_that_already_ended_is_journaled_with_its_real_times():
     assert fake.cancelled == [] and journal.lines[1][1:4] == ("job-1", "COMPLETED", 4.2)
 
 
+class CutBody(io.BytesIO):
+    """The body of an HTTP error whose connection closes before the end."""
+
+    def read(self, n=-1):
+        raise http.client.IncompleteRead(b"")
+
+
+def test_an_unreadable_error_body_does_not_stop_the_cancellations():
+    fake = FakeRunPod(lambda f, r: {"ok": False, "error": "boom"})
+    c = client(fake)
+
+    def opener(req, timeout=None):
+        if req.full_url.endswith("/cancel/job-1"):
+            raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, CutBody())
+        return fake(req, timeout)
+    c._open = opener
+    with pytest.raises(GPUError, match="boom"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c")])
+    assert fake.cancelled == ["job-2"]               # job-0 failed, cancelling job-1 was refused: job-2 must still be stopped
+    assert c.cancel("voice", "job-1") is False
+
+
 def test_failed_cancellation_is_reported_and_charged_to_the_time_limit(caplog):
     journal = Journal()
     fake = FakeRunPod(voice_output)
