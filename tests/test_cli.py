@@ -2,6 +2,7 @@ import json
 
 
 from reelforge import __main__ as cli
+from reelforge.recognition import Word
 
 
 def test_step_dispatch_calls_run(root, capsys, monkeypatch):
@@ -67,19 +68,12 @@ def test_check_errors_block_packaging(root, capsys, monkeypatch):
     assert code == 2 and "check failed" in err
 
 
-def test_continue_stops_on_rejected_voice_takes(root, capsys, monkeypatch):
-    run(capsys, "new", "Topic")
-    run(capsys, "script", "topic")
-    calls = []
-
-    def fake_step(name, reel, force=False, **kw):
-        calls.append(name)
-        return {"rejected_beats": [1, 2]} if name == "voice" else None
-
-    monkeypatch.setattr(cli, "run_step", fake_step)
-    code, _, err = run(capsys, "continue", "topic")
-    assert code == 2 and "beat(s) 1, 2" in err
-    assert calls == ["voice"]
+def test_continue_stops_on_rejected_voice_takes(made_script, reference_voice, fake_voice, fake_whisper, capsys):
+    fake_whisper.fixed = [Word("nonsense", 0, 1)]
+    for options in (["--provider", "gpu"], []):                 # the second run finds the refused voice up to date
+        code, _, err = run(capsys, "continue", "test-topic", *options)
+        assert code == 2 and "refused by the checks for beat(s) 0, 1" in err
+        assert not made_script.exists("words.json")
 
 
 def test_clean_check_lets_the_pipeline_reach_package(root, capsys, monkeypatch):

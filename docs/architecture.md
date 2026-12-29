@@ -40,6 +40,8 @@ renderer; see [long-form.md](long-form.md). Its `timeline.json` is a separate co
 ## Gates and spending
 
 - `all` stops after `script`. `continue` revalidates the script fully before any spend.
+- `continue` stops before `align` when every attempt at a voice take was refused (`rejected_beats`), and before `package` when
+  `check` finds errors.
 - The paid step is the GPU voice. It is guarded by the daily cap (`REELFORGE_GPU_DAILY_CAP`, default 3 USD), checked before a
   call is submitted, and by the LLM budget (`REELFORGE_LLM_BUDGET`, default 5 USD per reel).
 - Reels written in `claude-code` test mode are flagged not publishable in their state and in `status`.

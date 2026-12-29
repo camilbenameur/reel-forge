@@ -1,7 +1,8 @@
 """Command line: ``python -m reelforge <command>``. Every step is idempotent (``--force`` redoes it).
 
 Steps from ``voice`` to ``package`` are provided by modules ``reelforge.<step>`` exposing ``run(reel, force=False)``.
-``check`` errors are blocking: ``continue`` / ``all`` stop before ``package`` and the ``check`` command exits non-zero.
+``continue`` / ``all`` stop before ``align`` when a voice take was refused, and before ``package`` when ``check`` finds errors
+(the ``check`` command then exits non-zero).
 """
 
 from __future__ import annotations

@@ -69,7 +69,9 @@ counted).
   is kept (lowest word error rate, then highest score). `--rechoose` re-scores cached takes without any GPU call.
 - Every take is checked: silence, duration against word count, silence in the middle, faster-whisper word error rate. A refused
   take is redone with another seed, up to 4 attempts. If all fail, the least bad take is kept so that it can be heard, its beats
-  are listed in `rejected_beats` (`voice/takes.json`, `status`), and `continue` stops before `align`.
+  are listed in `rejected_beats` (`voice/takes.json`, `status`), and `continue` stops before `align`. Edit the text of these beats
+  in `script.json`, or run `voice --takes 2` to try other seeds (`--force` draws the same seeds again, and pays again). If the take
+  sounds right all the same, run the next steps one by one: `align`, `mouth`, `timeline`, `render`, `check`, `package`.
 - Takes are cached under provider, model, reference fingerprint, settings and text.
 
 ## Costs
