@@ -2,11 +2,12 @@
 
 No person is cloned: the model creates a voice from a description. Several seeds give several candidates (written to
 voice-reference/candidates/), the best one is copied to voice-reference/reference.wav; reference.txt keeps the spoken text and
-reference.source keeps the description, the seed, the date and the model (hence the fact that the voice is invented, which the
-caption's AI disclosure is computed from).
+reference.source keeps the description, the language, the seed, the date and the model (hence the fact that the voice is
+invented, which the caption's AI disclosure is computed from).
 
 Default description and text: those of voice-reference/reference.source (line "Description: ...") and reference.txt, else the
-built-in ones. Choice of the best candidate: the heuristic take score (no model needed); WER is not used (no reference to read).
+built-in ones. The text of reference.txt keeps the language noted in reference.source (line "Language: ..."), and is not reused
+for another one. Choice of the best candidate: the heuristic take score (no model needed); WER is not used (no reference to read).
 """
 
 from __future__ import annotations
@@ -35,11 +36,12 @@ DEFAULT_TEXT_FR = ("On croit souvent qu'une vidéo courte se joue au montage. C'
                    "promesse que vous faites, et dans votre façon de la tenir jusqu'à la fin.")
 _DESCRIPTION = re.compile(r"^\s*Description\s*:\s*(.+?)\s*$", re.I | re.M)
 _SEED = re.compile(r"^\s*Seed\s*:\s*(\d+)", re.I | re.M)
+_LANGUAGE = re.compile(rf"^\s*Language\s*:\s*({'|'.join(config.LANGUAGES)})\s*$", re.I | re.M)
 Scorer = Callable[[Path, str], "float | None"]
 
 
 def read_source(folder: Path) -> dict[str, str]:
-    """Description and seed of reference.source (free format: lines "Description: ..." and "Seed: N")."""
+    """Description, seed and language of reference.source (free format: lines "Description: ...", "Seed: N", "Language: en")."""
     path = folder / "reference.source"
     if not path.is_file():
         return {}
@@ -49,6 +51,8 @@ def read_source(folder: Path) -> dict[str, str]:
         out["description"] = m.group(1)
     if m := _SEED.search(text):
         out["seed"] = m.group(1)
+    if m := _LANGUAGE.search(text):
+        out["language"] = m.group(1).lower()
     return out
 
 
@@ -100,14 +104,16 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     invalidates the paid takes) and its reference.source / reference.consent may be a hand-written provenance note. With
     ``force`` the previous files are archived in voice-reference/previous/<timestamp>/ first."""
     folder = folder or config.paths().voice_reference
-    language = config.language(language)
     if (folder / "reference.wav").exists() and not force:
         raise ReelError("design-voice: voice-reference/reference.wav already exists; pass --force to replace it "
                         "(the previous files are archived in voice-reference/previous/)")
     source = read_source(folder)
     description = (description or source.get("description") or DEFAULT_DESCRIPTION).strip()
     text_path = folder / "reference.txt"
-    if text is None and text_path.is_file():
+    reusable = text is None and text_path.is_file()
+    noted = source.get("language") if reusable else None
+    language = config.language(language or noted)
+    if reusable and noted in (None, language):
         text = text_path.read_text(encoding="utf-8")
     text = (text or (DEFAULT_TEXT_FR if language == "fr" else DEFAULT_TEXT)).strip()
     seeds = seeds or list(DEFAULT_SEEDS)
@@ -146,6 +152,7 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     (folder / "reference.source").write_text(
         "INVENTED VOICE (Qwen3-TTS VoiceDesign): no person is cloned.\n"
         f"Description: {description}\n"
+        f"Language: {language}\n"
         f"Seed: {best['seed']}\n"
         f"Date: {day}\n"
         f"Audio-SHA256: {hashlib.sha256(audio).hexdigest()}\n"

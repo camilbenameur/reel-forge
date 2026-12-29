@@ -16,8 +16,8 @@ Select with `REELFORGE_VOICE` or `voice --provider`. The default is the provider
 ## Reference voice
 
 `voice-reference/reference.wav` (1 to 60 s, mono) and `reference.txt` (its exact transcript) travel with every request.
-`reference.source` describes an invented voice (description, seed, date, model); `reference.consent` exists only for a real
-person's voice and says who consented, when, and where the written consent is kept. Without it the caption says "generated
+`reference.source` describes an invented voice (description, language, seed, date, model); `reference.consent` exists only for a
+real person's voice and says who consented, when, and where the written consent is kept. Without it the caption says "generated
 voice" and never claims a consent. Audio is never committed.
 
 To use a real person's voice after an invented one, move `reference.source` away with the old excerpt: it is what makes the
@@ -29,8 +29,12 @@ Invent a voice (no person cloned):
     python -m reelforge gpu deploy
     python -m reelforge design-voice                       # default description and text
     python -m reelforge design-voice --seeds 11,23,37,41   # 1 to 8 seeds; one candidate per seed
-    python -m reelforge design-voice --language fr         # language of the text (default REELFORGE_LANGUAGE)
+    python -m reelforge design-voice --language fr         # language of the text
     python -m reelforge design-voice --force               # replace; old files go to previous/
+
+Without `--text`, the text of `reference.txt` is read again, in the language noted in `reference.source` (`Language:` line); with
+another `--language` the built-in text is read instead. A text whose language is not noted (`--text`, or a `reference.source`
+written by hand or by an older version) is announced in `--language`, else in `REELFORGE_LANGUAGE`.
 
 Candidates are written to `voice-reference/candidates/`; the best-scoring one becomes the reference. Judge them by ear.
 

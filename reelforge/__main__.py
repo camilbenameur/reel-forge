@@ -123,8 +123,10 @@ def build_parser() -> argparse.ArgumentParser:
     ca.add_argument("--export", action="store_true", help="regenerate the catalog from the studio's scene registry first")
     dv = sp.add_parser("design-voice", help="invent the reference voice (VoiceDesign): candidates, best one in voice-reference/")
     dv.add_argument("--description", help="voice description (default: voice-reference/reference.source, else a built-in one)")
-    dv.add_argument("--text", help="text the candidates read (default: voice-reference/reference.txt, else a built-in one)")
-    dv.add_argument("--language", choices=config.LANGUAGES, help="language of the text (default: REELFORGE_LANGUAGE or en)")
+    dv.add_argument("--text", help="text the candidates read (default: voice-reference/reference.txt if it is in the "
+                                  "chosen language, else a built-in one)")
+    dv.add_argument("--language", choices=config.LANGUAGES, help="language of the text (default: the one noted for the reused "
+                                                                      "reference.txt, else REELFORGE_LANGUAGE or en)")
     dv.add_argument("--force", action="store_true", help="replace an existing reference voice (the previous files are "
                                                          "archived in voice-reference/previous/)")
     dv.add_argument("--seeds", help="comma-separated seeds, 1 to 8 (default 11,23,37,41)")

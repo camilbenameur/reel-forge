@@ -201,6 +201,29 @@ def test_design_voice_announces_the_language(root, fake_voice, monkeypatch, opti
     assert job["request"]["text"] == (design_voice.DEFAULT_TEXT_FR if sent == "fr" else design_voice.DEFAULT_TEXT)
 
 
+def test_design_voice_again_keeps_text_and_language_together(root, fake_voice, monkeypatch):
+    def last_request():
+        request = list(fake_voice.jobs.values())[-1]["request"]
+        return request["language"], request["text"]
+
+    french = "Bonjour, ceci est une voix de test."
+    design_voice.run("a calm voice", french, "5", language="fr")
+    design_voice.run(None, None, "6", force=True)                       # text of the reference, in its own language
+    assert last_request() == ("fr", french)
+    design_voice.run(None, None, "7", force=True, language="en")        # another language: not the French text
+    assert last_request() == ("en", design_voice.DEFAULT_TEXT)
+    monkeypatch.setenv("REELFORGE_LANGUAGE", "fr")
+    design_voice.run(None, french, "8", force=True)                     # a new text does not take the language of the old one
+    assert last_request() == ("fr", french)
+
+
+def test_design_voice_trusts_a_reference_text_of_unknown_language(root, fake_voice, reference_voice):
+    (reference_voice / "reference.source").write_text("INVENTED\nLanguage: Klingon\n")
+    design_voice.run(None, None, "5", force=True, language="fr")
+    (job,) = fake_voice.jobs.values()
+    assert (job["request"]["language"], job["request"]["text"]) == ("fr", "This is the reference sentence.")
+
+
 def test_a_replaced_excerpt_is_not_called_invented(root, fake_voice, reference_voice):
     recording = (reference_voice / "reference.wav").read_bytes()
     design_voice.run("a calm voice", None, "5", force=True)
