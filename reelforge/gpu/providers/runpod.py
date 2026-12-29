@@ -14,7 +14,8 @@ on the fixed id "flash"; no endpoint id is stored here.
 Guarantees:
 - a job that exceeds its time limit, or whose polling fails, or that is interrupted (Ctrl-C), is CANCELLED before the error is
   raised (never an orphan billed computation);
-- every job that ends (completed, failed, timed out, cancelled) is journaled, with an estimate when RunPod gave no timing;
+- every job that ends (completed, failed, timed out, cancelled) is journaled, with an estimate when RunPod gave no timing; its
+  id and planned cost are journaled as soon as it is submitted, for the case where the process is killed;
 - transient errors (network, 429, 5xx) are retried with growing waits; errors in the request itself are never retried. A
   submission (POST /run) is NOT retried after a 5xx or a timeout, since the job may exist already (a duplicate would be billed
   and never cancelled): only 429 and connection refusals, where the job cannot have been created, are retried;
@@ -38,7 +39,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ... import costs, secrets
-from ..base import GPUError, Journal, OnResult, Result
+from ..base import GPUError, Journal, OnResult, Result, planned_takes
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKER_DIR = ROOT / "workers" / "voice"
@@ -184,6 +185,11 @@ class RunPodProvider:
         job = rep.get("id")
         if not job:
             raise GPUError(f"RunPod returned no job id for {function}: {str(rep)[:300]}")
+        submitted = getattr(self._journal, "submitted", None)
+        if submitted is not None:
+            texts = [s.get("text") or "" for s in request.get("segments") or []]
+            texts = texts or [request.get("text") or ""] * len(request.get("seeds") or [0])
+            submitted(function, job, self.plan_estimate(1, planned_takes(texts)))
         return job
 
     def cancel(self, function: str, job: str) -> bool:

@@ -43,6 +43,8 @@ def planned_takes(texts: list[str]) -> int:
     return max(len(texts), math.ceil(sum(len(t) for t in texts) / PLANNED_TAKE_CHARS))
 
 
+# Called with each job that ended. Its optional attribute `submitted(function, job, planned_cost_usd)` is called as soon as a job
+# exists, so that a job is still known (and counted) if the process is killed before its end.
 Journal = Callable[[str, Result], None]
 OnResult = Callable[[int, Result], None]        # index of the request in `call_many`, its result
 
@@ -53,7 +55,8 @@ class GPUProvider(Protocol):
 
     Job lifecycle guarantees every implementation must keep (the daily spend cap relies on them):
     - a job that times out, whose polling fails, or that is interrupted is cancelled before the error is raised;
-    - every job that ends (completed, failed, timed out, cancelled) is passed to the ``journal`` callable once;
+    - every job that ends (completed, failed, timed out, cancelled) is passed to the ``journal`` callable once, and every job
+      submitted to its ``submitted`` attribute when it has one;
     - a submission is never repeated when the job may already exist."""
 
     name: str

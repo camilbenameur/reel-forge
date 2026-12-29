@@ -275,6 +275,31 @@ def test_journal_estimate_reaches_the_ledgers(tmp_path):
     assert costs.gpu_spend_today() == line["cost_usd"]
 
 
+def test_a_job_left_by_a_killed_process_stays_in_the_ledger_and_in_the_cap(tmp_path, capsys):
+    reel = costs.Ledger(tmp_path / "costs.jsonl")
+    c = client(FakeRunPod(voice_output), journal=costs.gpu_journal(reel, "voice"))
+    killed = c.submit("voice", {"segments": [{"text": "x" * 300}]})        # nothing runs after a SIGKILL
+    planned = RunPodProvider.plan_estimate(1, 3)
+    assert costs.gpu_spend_today() == planned and reel.lines() == []
+    assert gpu_cli.main(["costs"]) == 0
+    out = capsys.readouterr().out
+    assert f"{planned:.4f} USD" in out and f"job {killed} (voice" in out and "no end recorded" in out
+
+    c.wait("voice", killed)                                                # the end replaces the planned cost
+    assert costs.gpu_spend_today() == reel.lines()[0]["cost_usd"] < planned
+    assert gpu_cli.main(["costs"]) == 0
+    out = capsys.readouterr().out
+    assert f"{costs.gpu_spend_today():.4f} USD" in out and "no end recorded" not in out
+
+
+def test_an_unwritable_ledger_does_not_lose_the_id_of_a_submitted_job(tmp_path, monkeypatch, caplog):
+    (tmp_path / "file").write_text("")
+    monkeypatch.setenv("REELFORGE_GPU_LEDGER", str(tmp_path / "file" / "ledger.jsonl"))
+    c = client(FakeRunPod(voice_output), journal=costs.gpu_journal(None, "voice"))
+    assert c.submit("voice", {"segments": [{"text": "a"}]}) == "job-0"
+    assert "GPU job job-0 is not in the ledger" in caplog.text
+
+
 def test_call_many_journals_the_cancelled_siblings_once():
     journal = Journal()
 
@@ -296,7 +321,8 @@ def test_abandoned_jobs_still_in_queue_are_not_charged_as_compute():
     with pytest.raises(GPUError, match="not finished"):
         c.call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c")])
     assert fake.cancelled == ["job-0", "job-1", "job-2"]
-    assert [l["compute_s"] for l in costs.Ledger(costs.gpu_ledger_path()).lines()] == [0.0, 0.0, 0.0]
+    ended = [l for l in costs.Ledger(costs.gpu_ledger_path()).lines() if l["type"] == "gpu"]
+    assert [l["compute_s"] for l in ended] == [0.0, 0.0, 0.0]
     assert costs.gpu_spend_today() < 0.3             # 1800 s of waiting used to count 1.27 USD per job
 
 
