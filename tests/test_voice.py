@@ -89,6 +89,27 @@ def test_split_change_redoes_the_voice(made_script, monkeypatch):
     assert len(voice.run(made_script, split="continuous")["blocks"]) > len(wide["blocks"])
 
 
+def test_split_and_block_size_are_kept_when_none_is_asked(made_script, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setenv("REELFORGE_VOICE_BLOCK_MAX", "50")
+        voice.run(made_script, split="continuous")
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    kept = voice.run(made_script)
+    assert (kept["split"], kept["block_max"]) == ("continuous", 50)
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+    monkeypatch.setenv("REELFORGE_VOICE_SPLIT", "beat")
+    assert voice.run(made_script)["split"] == "beat"
+
+
+def test_voice_made_per_beat_is_not_paid_again(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    beats = [base.spoken_text(b["text"], "en") for b in script_mod.load(made_script)["beats"]]
+    fake_whisper.texts = beats + spoken_blocks(made_script)
+    monkeypatch.setenv("REELFORGE_VOICE", "gpu")
+    voice.run(made_script, split="beat")
+    jobs = len(fake_voice.jobs)
+    assert voice.run(made_script)["split"] == "beat" and len(fake_voice.jobs) == jobs
+
+
 def test_forced_rechoose_keeps_the_paid_takes(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.texts = spoken_blocks(made_script)
     voice.run(made_script, provider="gpu", takes=2)

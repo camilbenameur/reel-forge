@@ -177,10 +177,10 @@ def voice_split(value: str | None = None, default: str = "beat") -> str:
     return name
 
 
-def voice_block_max() -> int:
+def voice_block_max(default: int = DEFAULT_VOICE_BLOCK_MAX) -> int:
     raw = (os.environ.get("REELFORGE_VOICE_BLOCK_MAX") or "").strip()
     if not raw:
-        return DEFAULT_VOICE_BLOCK_MAX
+        return default
     try:
         n = int(raw)
     except ValueError:

@@ -348,15 +348,23 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     settings = prov.settings()
     # everything that changes the audio (provider, model, reference, batch, sampling): key of the take cache and of the skip
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
-    try:
-        mode = config.voice_split(split, prov.default_split)
-        block_max = config.voice_block_max() if mode == "continuous" else None
-    except config.ConfigError as exc:
-        raise ReelError(f"voice: {exc}") from exc
+
+    def layout(split_default: str, max_default: int = config.DEFAULT_VOICE_BLOCK_MAX) -> tuple[str, int | None]:
+        """(split, block size) asked by the option or the variables, else the given defaults."""
+        try:
+            name = config.voice_split(split, split_default)
+            return name, config.voice_block_max(max_default) if name == "continuous" else None
+        except config.ConfigError as exc:
+            raise ReelError(f"voice: {exc}") from exc
+
+    mode, block_max = layout(prov.default_split)
     if not force and not rechoose and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
         previous = reel.read("voice", "takes.json")
-        same_split = previous.get("split") == mode and previous.get("block_max", block_max) == block_max  # not in older reports
-        if n_takes <= previous.get("takes_requested", 1) and previous.get("fingerprint") == fingerprint and same_split:
+        # nothing asked (`continue` has no --split): the voice keeps the layout it was made with instead of being paid again
+        made_with = previous.get("split", mode)
+        asked, asked_max = layout(made_with, previous.get("block_max") or config.DEFAULT_VOICE_BLOCK_MAX)
+        same_layout = asked == made_with and previous.get("block_max", asked_max) == asked_max       # not in older reports
+        if n_takes <= previous.get("takes_requested", 1) and previous.get("fingerprint") == fingerprint and same_layout:
             log.info("voice.wav is up to date: skipped")
             return previous
     script = load_validated(reel)
