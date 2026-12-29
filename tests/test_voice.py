@@ -32,12 +32,43 @@ def test_stub_voice_pipeline(made_script):
     assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
 
 
-def test_a_change_of_split_redoes_the_voice(made_script):
+def test_a_change_of_split_redoes_the_voice(made_script, monkeypatch):
     assert voice.run(made_script)["split"] == "beat"
     assert voice.run(made_script, split="continuous")["split"] == "continuous"
     stamp = made_script.path("voice.wav").stat().st_mtime_ns
     assert voice.run(made_script)["split"] == "continuous"                  # no split asked for (`continue`): kept as it is
     assert voice.run(made_script, split="continuous")["split"] == "continuous"
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+    monkeypatch.setenv("REELFORGE_VOICE_SPLIT", "beat")
+    assert voice.run(made_script)["split"] == "beat"
+
+
+def test_a_change_of_block_size_redoes_the_voice(made_script, monkeypatch):
+    large = voice.run(made_script, split="continuous")
+    monkeypatch.setenv("REELFORGE_VOICE_BLOCK_MAX", "50")
+    small = voice.run(made_script, split="continuous")
+    assert len(small["blocks"]) > len(large["blocks"])
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    voice.run(made_script, split="continuous")
+    monkeypatch.delenv("REELFORGE_VOICE_BLOCK_MAX")
+    assert len(voice.run(made_script)["blocks"]) == len(small["blocks"])     # no size asked for: kept as it is
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
+def test_the_block_size_does_not_concern_a_voice_made_beat_by_beat(made_script, monkeypatch):
+    assert voice.run(made_script)["block_max"] is None
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    monkeypatch.setenv("REELFORGE_VOICE_BLOCK_MAX", "50")
+    voice.run(made_script)
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
+def test_a_voice_made_before_the_block_size_was_recorded_is_kept(made_script):
+    report = voice.run(made_script, split="continuous")
+    assert report.pop("block_max") == config.DEFAULT_VOICE_BLOCK_MAX
+    made_script.write(report, "voice", "takes.json")
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    assert "block_max" not in voice.run(made_script)
     assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
 
 
