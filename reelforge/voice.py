@@ -325,8 +325,8 @@ def step_provider(reel: Reel, requested: str | None, force: bool = False) -> str
     else:
         name = recorded
     if name == "stub" and recorded == "gpu" and not force:
-        raise ReelError("voice: this reel has a GPU voice and the stub would replace it with beeps: use the gpu provider, or force "
-                        "the voice step to replace it")
+        raise ReelError("voice: this reel has a GPU voice and the stub (chosen by an option or REELFORGE_VOICE) would replace it "
+                        "with beeps: use the gpu provider, or force the voice step to replace it")
     return name
 
 
