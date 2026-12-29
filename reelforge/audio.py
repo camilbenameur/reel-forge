@@ -42,10 +42,13 @@ def read(path: Path | str) -> tuple[np.ndarray, int]:
 
 
 def write(path: Path | str, x: np.ndarray, sr: int, subtype: str = "PCM_16") -> None:
-    """Write a WAV (or the format of the extension); the signal is clipped to [-1, 1]."""
+    """Write a WAV (or the format of the extension); the signal is clipped to [-1, 1]. A write cut off midway leaves the
+    previous file intact."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(str(path), np.clip(x, -1.0, 1.0), sr, subtype=subtype)
+    partial = path.with_name(f"{path.stem}.part{path.suffix}")
+    sf.write(str(partial), np.clip(x, -1.0, 1.0), sr, subtype=subtype)
+    partial.replace(path)
 
 
 def resample(x: np.ndarray, sr: int, target: int) -> np.ndarray:

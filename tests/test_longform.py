@@ -11,7 +11,7 @@ import subprocess
 import pytest
 
 from reelforge import __main__ as cli
-from reelforge import config, media, providers
+from reelforge import audio, config, media, providers
 from reelforge.costs import BudgetExceeded
 from reelforge.longform import cli as lf_cli
 from reelforge.longform import images, render, timeline
@@ -277,6 +277,24 @@ def test_long_voice_without_provider_keeps_the_gpu_voice(root, reference_voice, 
     with pytest.raises(ReelError, match="made with gpu"):
         lf_voice.run(reel, force=True)
     assert reel.path("voice.wav").read_bytes() == paid
+
+
+def test_forced_take_cut_off_while_written_is_not_reused(root, monkeypatch):
+    reel = tiny_reel(root)
+    whole = lf_voice.run(reel)["shots"][0]["speech"]
+    original = audio.sf.write
+
+    def cut_off(file, x, *args, **kwargs):
+        if isinstance(file, str):                               # a take on disk, not the encoding of the stub in memory
+            original(file, x[:len(x) // 4], *args, **kwargs)
+            raise KeyboardInterrupt
+        original(file, x, *args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(audio.sf, "write", cut_off)
+        with pytest.raises(KeyboardInterrupt):
+            lf_voice.run(reel, force=True)
+    assert lf_voice.run(reel)["shots"][0]["speech"] == whole
 
 
 def test_voice_section_pause(root):

@@ -45,6 +45,25 @@ def test_fade_resample_roundtrip(tmp_path):
         audio.read(tmp_path / "missing.wav")
 
 
+def test_write_cut_off_leaves_the_previous_file(tmp_path, monkeypatch):
+    path = tmp_path / "a.wav"
+    audio.write(path, tone(1), 16000)
+    whole = path.read_bytes()
+
+    def cut_off(file, *args, **kwargs):
+        with open(file, "wb") as f:
+            f.write(whole[:100])
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(audio.sf, "write", cut_off)
+        with pytest.raises(KeyboardInterrupt):
+            audio.write(path, tone(2), 16000)
+    assert path.read_bytes() == whole
+    audio.write(path, tone(2), 16000)
+    assert audio.duration(*audio.read(path)) == pytest.approx(2.0) and [f.name for f in tmp_path.iterdir()] == ["a.wav"]
+
+
 def test_normalize_loudness(tmp_path):
     audio.write(tmp_path / "in.wav", tone(3, 48000, 0.05), 48000)
     info = media.normalize_loudness(tmp_path / "in.wav", tmp_path / "out.wav", lufs=-14.0)
