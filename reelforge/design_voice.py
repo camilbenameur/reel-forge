@@ -7,6 +7,7 @@ caption's AI disclosure is computed from).
 
 Default description and text: those of voice-reference/reference.source (line "Description: ...") and reference.txt, else the
 built-in ones. Choice of the best candidate: the heuristic take score (no model needed); WER is not used (no reference to read).
+A candidate cut at the token cap, or whose audio the worker dropped, is never retained: it would not match its transcript.
 """
 
 from __future__ import annotations
@@ -92,7 +93,7 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
            folder: Path | None = None, score: Scorer | None = score_candidate,
            now: Callable[[], datetime] | None = None, force: bool = False) -> dict:
     """Write the candidates, choose the best and write reference.wav / .txt / .source. Returns a report (dict).
-    ``client``: a VoiceClient (tests: over a fake transport); ``score=None``: take the first candidate.
+    ``client``: a VoiceClient (tests: over a fake transport); ``score=None``: take the first usable candidate.
     An existing reference voice is never replaced without ``force``: every reel's take cache is keyed on it (a new reference
     invalidates the paid takes) and its reference.source / reference.consent may be a hand-written provenance note. With
     ``force`` the previous files are archived in voice-reference/previous/<timestamp>/ first."""
@@ -121,16 +122,26 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
         raise ReelError("design-voice: the GPU function returned no candidate")
     folder_candidates = folder / "candidates"
     folder_candidates.mkdir(parents=True, exist_ok=True)
-    results = []
+    results, usable = [], []
     for i, c in enumerate(candidates):
         seed = c.seed if c.seed is not None else seeds[min(i, len(seeds) - 1)]
+        if c.audio_dropped:
+            log.warning("candidate seed %s: audio dropped by the worker (%.1f s generated), ignored", seed, c.duration_s)
+            continue
         path = folder_candidates / f"candidate-{seed}.wav"
         path.write_bytes(c.wav(RATE))
-        value = score(path, text) if score else None
+        value = score(path, text) if score and not c.cap_reached else None
         results.append({"seed": seed, "file": path, "score": value, "duration_s": round(c.duration_s, 2)})
+        if c.cap_reached:
+            log.warning("candidate seed %s: cut at the token cap (%.1f s), cannot be retained", seed, c.duration_s)
+            continue
+        usable.append(results[-1])
         log.info("candidate seed %s: %.1f s, score %s", seed, c.duration_s, "?" if value is None else f"{value:.1f}")
-    scored = [r for r in results if r["score"] is not None]
-    best = max(scored, key=lambda r: r["score"]) if scored else results[0]
+    if not usable:
+        raise ReelError("design-voice: no usable candidate (all were cut at the token cap or dropped by the worker): "
+                        "try other --seeds or a shorter --text")
+    scored = [r for r in usable if r["score"] is not None]
+    best = max(scored, key=lambda r: r["score"]) if scored else usable[0]
     archived = _archive_previous(folder, now)
     if archived:
         log.info("previous reference archived in %s", archived)
