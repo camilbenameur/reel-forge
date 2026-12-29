@@ -7,6 +7,7 @@ jobs on some serverless GPU platform: submit, track, cancel, deploy, and tell wh
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol, runtime_checkable
 
@@ -32,6 +33,14 @@ class Result:
     total_s: float                # measured client side, upload and download included
     function: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
+
+
+PLANNED_TAKE_CHARS = 140       # about 10 s of speech: the take on which the compute time of `plan_estimate` was measured
+
+
+def planned_takes(texts: list[str]) -> int:
+    """What to count as `segments` in `plan_estimate` for these texts: a long one takes the compute of several 10 s takes."""
+    return max(len(texts), math.ceil(sum(len(t) for t in texts) / PLANNED_TAKE_CHARS))
 
 
 Journal = Callable[[str, Result], None]
@@ -90,4 +99,5 @@ class GPUProvider(Protocol):
         included)."""
 
     def plan_estimate(self, jobs: int, segments: int = 0, gpu: str = "?") -> float:
-        """Cautious cost in USD of `jobs` jobs carrying `segments` segments, to refuse a call before submitting it."""
+        """Cautious cost in USD of `jobs` jobs carrying `segments` takes of about 10 s (see `planned_takes`), to refuse a call
+        before submitting it."""

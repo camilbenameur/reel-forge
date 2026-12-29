@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 from .. import costs
 from . import registry
-from .base import GPUError, GPUProvider, Result
+from .base import GPUError, GPUProvider, Result, planned_takes
 
 MAX_BATCH_SEGMENTS = 12             # segments per job: ~12 x 15 s of FLAC audio fits well under the response limit
 MAX_BATCH_CHARS = 2000              # ALL segments counted: ~140 s of speech per job (~6 MB of base64 FLAC), under the provider's
@@ -183,7 +183,7 @@ class VoiceClient:
                 d["max_new_tokens"] = int(max_tokens)
             requests.append(d)
         if self.check_budget:           # before any job is sent: the whole call must fit under the daily cap
-            costs.check_gpu_budget(self.client.plan_estimate(len(requests), len(segments)))
+            costs.check_gpu_budget(self.client.plan_estimate(len(requests), planned_takes([s.text for s in segments])))
 
         def deliver(n: int, res: Result) -> None:
             done = _takes(res, "segments")
@@ -203,7 +203,7 @@ class VoiceClient:
         """One invented-voice candidate per seed (at most 8 per call)."""
         picked = list(seeds or [0])[:MAX_DESIGN_SEEDS]
         if self.check_budget:
-            costs.check_gpu_budget(self.client.plan_estimate(1, len(picked)))
+            costs.check_gpu_budget(self.client.plan_estimate(1, planned_takes([text] * len(picked))))
         res = self.client.call(self.design_function,
                                {"description": description, "text": text, "language": language,
                                 "seeds": picked, "format": format_}, timeout_s=timeout_s)

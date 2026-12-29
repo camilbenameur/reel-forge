@@ -483,6 +483,18 @@ def test_the_plan_estimate_covers_takes_generated_one_by_one():
     assert RunPodProvider.plan_estimate(3, 30) > rp_mod.estimate("?", fixed + seconds, factor=1.0)
 
 
+def test_the_estimate_before_a_call_grows_with_the_length_of_the_texts(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(costs, "check_gpu_budget", seen.append)
+    fake, c = make()
+    ref, vc = write_reference(tmp_path).ref, gv.VoiceClient(c)
+    vc.clone([gv.Segment("x" * 100, seed=i) for i in range(3)], ref)
+    vc.clone([gv.Segment("x" * 600, seed=i) for i in range(3)], ref)       # one job too, about 13 takes of 10 s
+    assert seen == [RunPodProvider.plan_estimate(1, 3), RunPodProvider.plan_estimate(1, 13)]
+    vc.design("d", "x" * 600, seeds=[1, 2, 3])
+    assert seen[2] == seen[1]
+
+
 def test_clone_flags_run_on_and_dropped_takes(tmp_path):
     def out(f, r):
         segs = voice_output(f, r)["segments"]
