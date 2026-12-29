@@ -17,6 +17,9 @@ fixture script, placeholder pictures and beeps: that is the way to try it. Each 
 `long images`, `long timeline`, `long render`, `long check`, `long package`) and is idempotent (`--force` redoes it).
 `--size 640x360` makes a small preview; `--language fr` writes in French.
 
+Asked again for the same reel (same day, same slug), `long all` keeps its length and language unless `--minutes` or `--language`
+says otherwise. Another length or language rewrites `script.json`, your edits included.
+
 ## Pipeline
 
 | Step | Reads | Writes |

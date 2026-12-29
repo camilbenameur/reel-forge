@@ -119,18 +119,22 @@ def validate(script: Any, *, minutes: float | None = None) -> Report:
 
 # --- the steps -----------------------------------------------------------------------------------------------------------------
 
-def new(topic: str, minutes: float = 8.0, slug: str | None = None, language: str | None = None,
+def new(topic: str, minutes: float | None = None, slug: str | None = None, language: str | None = None,
         size: str | None = None) -> Reel:
-    """Create the folder and brief.md of a long-form reel (an existing brief is never overwritten)."""
+    """Create the folder and brief.md of a long-form reel (an existing brief is never overwritten). Asked again without
+    ``minutes`` (default 8) or ``language``, an existing reel keeps its own."""
     if not topic.strip():
         raise ReelError("the topic is empty")
+    reel = create(topic, slug)
+    state = reel.state
+    if minutes is None:
+        minutes = float(state.get("target_minutes", 8))
     if not MIN_MINUTES <= minutes <= MAX_MINUTES:
         raise ReelError(f"minutes must be between {MIN_MINUTES:g} and {MAX_MINUTES:g}")
-    lang = config.language(language)
+    lang = config.language(language or state.get("language"))
     extra: dict[str, Any] = {}
     if size:
         extra["width"], extra["height"] = parse_size(size)
-    reel = create(topic, slug)
     brief = reel.path("brief.md")
     if not brief.exists():
         write_text_atomic(brief, f"# {topic.strip()}\n\nTarget length: {minutes:g} minutes. Language: {lang}.\n\n"
@@ -163,13 +167,16 @@ def _other_request(reel: Reel) -> bool:
 def run(reel: Reel, force: bool = False) -> dict[str, Any]:
     """Write script.json (skipped when it is fresh for brief.md, the language and the length, unless ``force``)."""
     out, brief = reel.path("script.json"), reel.path("brief.md")
-    if reel.is_fresh(out, brief) and not force and not _other_request(reel):
+    other = out.exists() and _other_request(reel)
+    if reel.is_fresh(out, brief) and not force and not other:
         log.info("script.json is up to date: skipped")
         return reel.read("script.json")
     if not brief.exists():
         raise ReelError(f"brief.md missing in {reel.folder} (command `long new`)")
     lang = reel.language
     minutes = float(reel.state.get("target_minutes", 8))
+    if other:
+        log.warning("another language or length is asked (%s, %g min): script.json is rewritten", lang, minutes)
     system, prompt = build_prompts(brief.read_text(encoding="utf-8"), lang, minutes)
 
     def check(obj: Any) -> list[str]:

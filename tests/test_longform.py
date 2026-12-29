@@ -137,6 +137,25 @@ def test_script_is_redone_for_another_language_or_length(root):
     assert reel.path("script.json").stat().st_mtime_ns > before
 
 
+def test_asking_again_without_options_keeps_the_script(root, caplog):
+    reel = lf_script.new("Same topic", 15, "same", language="fr")
+    lf_script.run(reel)
+    reel.write({**reel.read("script.json"), "title": "Edited by hand"}, "script.json")
+    reel = lf_script.new("Same topic", slug="same")
+    assert lf_script.run(reel)["title"] == "Edited by hand"
+    assert reel.state["target_minutes"] == 15 and reel.language == "fr" and "rewritten" not in caplog.text
+    assert lf_script.run(lf_script.new("Same topic", 8, "same"))["title"] != "Edited by hand"
+    assert "script.json is rewritten" in caplog.text and reel.language == "fr"
+
+
+def test_cli_without_minutes_keeps_the_length_of_the_reel(root):
+    for argv, minutes in ((["--minutes", "15"], 15), ([], 15), (["--minutes", "5"], 5)):
+        assert cli.main(["long", "new", "Same topic", *argv]) == 0
+        assert find("latest").state["target_minutes"] == minutes
+    assert cli.main(["long", "new", "Another topic"]) == 0
+    assert find("another-topic").state["target_minutes"] == 8
+
+
 def test_prompt_mentions_target_and_rules():
     system, user = lf_script.build_prompts("Brief text", "fr", 10)
     assert "about 10 minutes" in system and "1500 spoken words" in system and "French" in system

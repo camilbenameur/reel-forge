@@ -87,7 +87,8 @@ def add_parser(sp: argparse._SubParsersAction) -> None:
 
     def creation(parser: argparse.ArgumentParser) -> None:
         parser.add_argument("topic")
-        parser.add_argument("--minutes", type=float, default=8.0, help=f"target length, {MIN_MINUTES:g} to {MAX_MINUTES:g} (default 8)")
+        parser.add_argument("--minutes", type=float,
+                            help=f"target length, {MIN_MINUTES:g} to {MAX_MINUTES:g} (default: the reel's own, 8 for a new one)")
         parser.add_argument("--slug")
         parser.add_argument("--language", choices=config.LANGUAGES)
         parser.add_argument("--size", help="video size WIDTHxHEIGHT (default 1920x1080)")
