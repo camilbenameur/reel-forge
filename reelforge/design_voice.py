@@ -2,8 +2,8 @@
 
 No person is cloned: the model creates a voice from a description. Several seeds give several candidates (written to
 voice-reference/candidates/), the best one is copied to voice-reference/reference.wav; reference.txt keeps the spoken text and
-reference.source keeps the description, the seed, the date and the model (hence the fact that the voice is invented, which the
-caption's AI disclosure is computed from).
+reference.source keeps the description, the seed, the date, the model and the SHA-256 of every candidate (hence the fact that the
+voice is invented, as long as reference.wav is one of them; the caption's AI disclosure is computed from that).
 
 Default description and text: those of voice-reference/reference.source (line "Description: ...") and reference.txt, else the
 built-in ones. Choice of the best candidate: the heuristic take score (no model needed); WER is not used (no reference to read).
@@ -52,17 +52,17 @@ def read_source(folder: Path) -> dict[str, str]:
 
 
 def describes_reference(folder: Path) -> bool | None:
-    """Whether reference.source describes the current reference.wav. The SHA-256 written by ``design-voice`` decides: a
-    recording put in place of the invented voice is not invented. None for a note without a SHA-256: nothing ties it to the
-    excerpt."""
+    """Whether reference.source describes the current reference.wav. The SHA-256 lines written by ``design-voice`` decide (one
+    per candidate, as another one may be chosen by ear): a recording put in place of the invented voice is not invented. None
+    for a note without a SHA-256: nothing ties it to the excerpt."""
     path = folder / "reference.source"
     if not path.is_file():
         return False
-    m = _SHA256.search(path.read_text(encoding="utf-8", errors="replace"))
-    if not m:
+    noted = [h.lower() for h in _SHA256.findall(path.read_text(encoding="utf-8", errors="replace"))]
+    if not noted:
         return None
     wav = folder / "reference.wav"
-    return wav.is_file() and hashlib.sha256(wav.read_bytes()).hexdigest() == m.group(1).lower()
+    return wav.is_file() and hashlib.sha256(wav.read_bytes()).hexdigest() in noted
 
 
 def parse_seeds(raw: str | None) -> list[int]:
@@ -150,17 +150,18 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     archived = _archive_previous(folder, now)
     if archived:
         log.info("previous reference archived in %s", archived)
-    excerpt = best["file"].read_bytes()
-    (folder / "reference.wav").write_bytes(excerpt)
+    (folder / "reference.wav").write_bytes(best["file"].read_bytes())
     text_path.write_text(text + "\n", encoding="utf-8")
     from .gpu.voice import VoiceClient
     day = (now or (lambda: datetime.now(timezone.utc)))().date().isoformat()
+    # every candidate, not only the retained one: another may be chosen by ear and copied over reference.wav
+    hashes = "".join(f"SHA-256: {hashlib.sha256(r['file'].read_bytes()).hexdigest()}\n" for r in results)
     (folder / "reference.source").write_text(
         "INVENTED VOICE (Qwen3-TTS VoiceDesign): no person is cloned.\n"
         f"Description: {description}\n"
         f"Seed: {best['seed']}\n"
         f"Date: {day}\n"
-        f"SHA-256: {hashlib.sha256(excerpt).hexdigest()}\n"
+        f"{hashes}"
         f"Model: {getattr(client, 'DESIGN_MODEL', 'Qwen3-TTS-12Hz-1.7B-VoiceDesign')} "
         f"(reference then cloned by {VoiceClient.MODEL})\n"
         + (f"Score: {best['score']:.1f}/100\n" if best["score"] is not None else ""), encoding="utf-8")

@@ -6,8 +6,8 @@ Files, all written next to each other:
 
 - `reference.wav`: the excerpt (1 to 60 s, mono).
 - `reference.txt`: the exact transcript of the excerpt.
-- `reference.source`: provenance of an INVENTED voice (description, seed, date, model, SHA-256 of the excerpt). Written by
-  `design-voice`; ignored once `reference.wav` is replaced by another recording. A note without the SHA-256 cannot detect the
+- `reference.source`: provenance of an INVENTED voice (description, seed, date, model, SHA-256 of every candidate). Written by
+  `design-voice`; ignored once `reference.wav` is none of its candidates. A note without the SHA-256 cannot detect the
   replacement: add the line `SHA-256: <hash>` (first column of `sha256sum reference.wav`) while the invented excerpt is still
   in place, or delete the note when you replace it. Next to a `reference.consent`, such a note claims nothing.
 - `reference.consent`: only for a real person's voice: a short note saying who consented, when, and where the written consent

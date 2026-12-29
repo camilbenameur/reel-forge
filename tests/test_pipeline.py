@@ -8,6 +8,7 @@ from reelforge import align, check, config, design_voice, media, mouth, package,
 from reelforge import __main__ as cli
 from reelforge.recognition import Word
 from reelforge.reel import ReelError
+from reelforge.testing import _segment
 
 
 @pytest.fixture
@@ -213,6 +214,19 @@ def test_a_recording_put_in_place_of_an_invented_voice_is_not_invented(root, fak
     assert package.reference_kind() == "unknown" and voice.reference_warning() is None
     (folder / "reference.consent").write_text("Written consent kept by the publisher.\n")
     assert package.reference_kind() == "cloned"
+
+
+def test_another_candidate_chosen_by_ear_is_still_invented(root, fake_voice):
+    fake_voice.output = lambda function, request: {
+        "ok": True, "candidates": [_segment({"seed": g}, 1.0 + g) for g in request["seeds"]]}      # one audio per seed
+    report = design_voice.run("a calm voice", None, "1,2")
+    reference = root / "voice-reference" / "reference.wav"
+    (root / "voice-reference" / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    contents = [candidate["file"].read_bytes() for candidate in report["candidates"]]
+    assert contents[0] != contents[1]
+    for content in contents:
+        reference.write_bytes(content)
+        assert package.reference_kind() == "invented" and voice.reference_warning()
 
 
 def test_a_provenance_note_that_is_not_utf8_is_read(reference_voice):
