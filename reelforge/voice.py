@@ -396,10 +396,11 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     # draw, but takes already paid for stay valid (--force makes them again)
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
 
-    def layout(split_default: str, max_default: int = config.DEFAULT_VOICE_BLOCK_MAX) -> tuple[str, int | None]:
-        """(split, block size) asked by the option or the variables, else the given defaults."""
+    def layout(split_asked: str | None, max_default: int) -> tuple[str, int | None]:
+        """(split, block size): the split asked, else the variable, else the provider's; the block size of the variable,
+        else the given one."""
         try:
-            name = config.voice_split(split, split_default)
+            name = config.voice_split(split_asked, prov.default_split)
             return name, config.voice_block_max(max_default) if name == "continuous" else None
         except config.ConfigError as exc:
             raise ReelError(f"voice: {exc}") from exc
@@ -416,11 +417,19 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         kept = previous
     if rechoose and kept.get("split") != "continuous":          # only continuous takes can be re-scored
         kept = {}
-    mode, block_max = layout(kept.get("split") or prov.default_split,
+    # --split always asks. REELFORGE_VOICE_SPLIT asks only when it has changed since the kept takes were made: a standing
+    # default must not undo a --split (a report that did not record the variable keeps its split)
+    variable = config.voice_split_variable()
+    asked = split or (variable if kept and variable != kept.get("split_variable", variable) else None)
+    mode, block_max = layout(asked or (kept.get("split", prov.default_split) if kept else None),
                              kept.get("block_max") or config.DEFAULT_VOICE_BLOCK_MAX)
     if previous and not rechoose and previous.get("fingerprint") == fingerprint:
-        same_layout = previous.get("split", mode) == mode and previous.get("block_max", block_max) == block_max  # not in older reports
+        same_layout = (previous.get("split", prov.default_split) == mode
+                       and previous.get("block_max", block_max) == block_max)          # not in older reports
         if n_takes <= previous.get("takes_requested", 1) and same_layout:
+            if split and ("split_variable" not in previous or previous["split_variable"] != variable):
+                previous["split_variable"] = variable           # --split confirmed under this value: the next run keeps it
+                reel.write(previous, "voice", "takes.json")
             log.info("voice.wav is up to date: skipped")
             return previous
     script = load_validated(reel)
@@ -437,6 +446,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
             groups = group_beats(spoken_beats, block_max)
             pause = PAUSE_BLOCKS_S
         else:
+            block_max = None
             groups = [[i] for i in range(len(spoken_beats))]
             pause = PAUSE_BEATS_S
         probed = False                  # the probe happens before the first real take only: reassembly from cache needs no GPU
@@ -444,12 +454,16 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         def unfinished() -> None:
             """Call before a take or voice.wav changes: until the step ends the voice is stale, and this layout is resumed."""
             reel.invalidate(output)
-            reel.update_state(voice_unfinished={"fingerprint": fingerprint, "split": mode, "block_max": block_max})
+            reel.update_state(voice_unfinished={"fingerprint": fingerprint, "split": mode, "split_variable": variable,
+                                                "block_max": block_max})
 
         def probe() -> None:
             nonlocal probed
-            if prov.probe_before_take and not probed:
-                log.info("voice: %s", prov.probe())
+            if not probed:
+                if prov.probe_before_take:
+                    log.info("voice: %s", prov.probe())
+                if prov.whisper_check:
+                    recognition.prepare()                   # before any GPU spending
                 remember_gpu(reel, prov)
                 probed = True
 
@@ -537,9 +551,11 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         unfinished()
         media.normalize_loudness(raw, output, lufs=LUFS)
         final_duration = audio.duration(*audio.read(output))
-    except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded) as exc:
+    except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded,
+            recognition.RecognitionError) as exc:
         raise ReelError(f"voice: {exc}") from exc
-    report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "split": mode, "block_max": block_max,
+    report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "split": mode,
+              "split_variable": variable, "block_max": block_max,
               "language": language, "takes_requested": n_takes, "pause_beats": PAUSE_BEATS_S if mode == "beat" else None,
               "pause_blocks": PAUSE_BLOCKS_S if mode == "continuous" else None, "duration": round(final_duration, 4),
               "raw_duration": round(t, 4), "lufs_target": LUFS, "sample_rate": SAMPLE_RATE,

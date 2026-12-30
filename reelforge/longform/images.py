@@ -260,6 +260,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
         log.info("images: %d of %d to generate with %s (about %.2f USD)", len(todo), len(flat), prov.name, estimate)
     for shot, prompt, key, file in todo:
         partial = file if isinstance(prov, FileImages) else partial_path(file)          # ``files`` does it itself
+        file.parent.mkdir(parents=True, exist_ok=True)
         try:
             details = prov.generate(prompt, partial, width=width, height=height, seed=seed_of(shot["id"], prompt)) or {}
             if not partial.is_file():

@@ -21,7 +21,7 @@ from pathlib import Path
 
 from typing import TYPE_CHECKING
 
-from . import config, secrets
+from . import config, media, secrets
 from .reel import Reel, ReelError
 
 if TYPE_CHECKING:
@@ -62,8 +62,7 @@ def measure_lag(mp4: str | Path, voice_wav: str | Path, ffmpeg: str = "ffmpeg") 
 
 
 def video_color_tags(mp4: str | Path) -> dict[str, str]:
-    ffprobe = shutil.which("ffprobe") or "ffprobe"
-    out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+    out = subprocess.run([config.ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "stream=color_range,color_space,color_transfer,color_primaries", "-of", "default=nw=1", str(mp4)],
                          capture_output=True, text=True)
     return dict(line.split("=", 1) for line in out.stdout.split() if "=" in line)
@@ -77,14 +76,15 @@ def fix_av(mp4: str | Path, voice_wav: str | Path, *, dry_run: bool = False) -> 
     is missing, or anything fails, a warning is logged and the original is kept. Returns {"lag_before", "lag_after", "fixed"}."""
     mp4, voice_wav = Path(mp4), Path(voice_wav)
     info: dict = {"fixed": False, "lag_before": None, "lag_after": None}
-    ffmpeg = shutil.which("ffmpeg")
     try:
         import numpy  # noqa: F401
     except ImportError:
         log.warning("fix-av skipped: numpy is missing (%s left as is)", mp4)
         return info
-    if not ffmpeg:
-        log.warning("fix-av skipped: ffmpeg is missing (%s left as is)", mp4)
+    try:
+        ffmpeg = media.find_binary("ffmpeg")
+    except media.MediaError as exc:
+        log.warning("fix-av skipped: %s (%s left as is)", exc, mp4)
         return info
     try:
         lag = measure_lag(mp4, voice_wav, ffmpeg)

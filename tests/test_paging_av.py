@@ -146,13 +146,29 @@ def _voice(path, seconds=6.0, rate=16000):
         w.writeframes((x * 32767).astype("<i2").tobytes())
 
 
-@needs_ffmpeg
-def test_fix_av_removes_a_delay_and_tags_bt709(tmp_path):
-    wav, bad, = tmp_path / "voice.wav", tmp_path / "late.mp4"
+def _late_render(tmp_path):
+    wav, bad = tmp_path / "voice.wav", tmp_path / "late.mp4"
     _voice(wav)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=64x64:r=30:d=6", "-i", str(wav),
                     "-af", "adelay=60:all=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(bad)],
                    check=True)
+    return wav, bad
+
+
+@needs_ffmpeg
+def test_fix_av_uses_the_binaries_of_the_environment_variables(tmp_path, monkeypatch):
+    wav, bad = _late_render(tmp_path)
+    monkeypatch.setenv("REELFORGE_FFMPEG", shutil.which("ffmpeg"))
+    monkeypatch.setenv("REELFORGE_FFPROBE", shutil.which("ffprobe"))
+    monkeypatch.setenv("PATH", str(tmp_path))                                 # no ffmpeg there
+    info = render.fix_av(bad, wav)
+    assert info["fixed"] and abs(info["lag_after"]) < 0.015
+    assert render.video_color_tags(bad)["color_primaries"] == "bt709"
+
+
+@needs_ffmpeg
+def test_fix_av_removes_a_delay_and_tags_bt709(tmp_path):
+    wav, bad = _late_render(tmp_path)
     assert 0.04 < render.measure_lag(bad, wav) < 0.08
     info = render.fix_av(bad, wav)
     assert info["fixed"] and abs(info["lag_after"]) < 0.015

@@ -31,6 +31,74 @@ def test_stub_voice_pipeline(made_script):
     assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
 
 
+def test_a_change_of_split_redoes_the_voice(made_script, monkeypatch):
+    assert voice.run(made_script)["split"] == "beat"
+    assert voice.run(made_script, split="continuous")["split"] == "continuous"
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    assert voice.run(made_script)["split"] == "continuous"                  # no split asked for (`continue`): kept as it is
+    assert voice.run(made_script, split="continuous")["split"] == "continuous"
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+    monkeypatch.setenv("REELFORGE_VOICE_SPLIT", "beat")
+    assert voice.run(made_script)["split"] == "beat"
+
+
+def test_a_standing_split_variable_does_not_undo_a_split_option(made_script, monkeypatch):
+    monkeypatch.setenv("REELFORGE_VOICE_SPLIT", "continuous")
+    assert voice.run(made_script)["split"] == "continuous"
+    assert voice.run(made_script, split="beat")["split"] == "beat"
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    assert voice.run(made_script)["split"] == "beat"                        # `continue` has no --split option
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
+def test_a_split_option_that_changes_nothing_is_still_remembered(made_script, monkeypatch):
+    voice.run(made_script)
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    monkeypatch.setenv("REELFORGE_VOICE_SPLIT", "continuous")
+    voice.run(made_script, split="beat")
+    assert voice.run(made_script)["split"] == "beat"
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
+def test_a_voice_made_before_the_split_variable_was_recorded_is_kept(made_script, monkeypatch):
+    report = voice.run(made_script, split="continuous")
+    report.pop("split_variable", None)
+    made_script.write(report, "voice", "takes.json")
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    monkeypatch.setenv("REELFORGE_VOICE_SPLIT", "beat")
+    assert voice.run(made_script)["split"] == "continuous"
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
+def test_a_change_of_block_size_redoes_the_voice(made_script, monkeypatch):
+    large = voice.run(made_script, split="continuous")
+    monkeypatch.setenv("REELFORGE_VOICE_BLOCK_MAX", "50")
+    small = voice.run(made_script, split="continuous")
+    assert len(small["blocks"]) > len(large["blocks"])
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    voice.run(made_script, split="continuous")
+    monkeypatch.delenv("REELFORGE_VOICE_BLOCK_MAX")
+    assert len(voice.run(made_script)["blocks"]) == len(small["blocks"])     # no size asked for: kept as it is
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
+def test_the_block_size_does_not_concern_a_voice_made_beat_by_beat(made_script, monkeypatch):
+    assert voice.run(made_script)["block_max"] is None
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    monkeypatch.setenv("REELFORGE_VOICE_BLOCK_MAX", "50")
+    voice.run(made_script)
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
+def test_a_voice_made_before_the_block_size_was_recorded_is_kept(made_script):
+    report = voice.run(made_script, split="continuous")
+    assert report.pop("block_max") == config.DEFAULT_VOICE_BLOCK_MAX
+    made_script.write(report, "voice", "takes.json")
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    assert "block_max" not in voice.run(made_script)
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
 def test_take_defect_rules():
     assert voice.take_defect(0, 0, [], 5) == "silent or empty audio"
     assert "too short" in voice.take_defect(0.5, 0.5, [], 20)
@@ -492,6 +560,45 @@ def test_refused_takes_are_redrawn_only_when_more_takes_are_asked(made_script, r
         for same_or_fewer in (takes, takes - 1 or 1):
             voice.run(made_script, provider="gpu", takes=same_or_fewer)
         assert len(fake_voice.jobs) == jobs
+
+
+def test_missing_recognition_model_stops_before_any_gpu_job(made_script, reference_voice, fake_voice, monkeypatch):
+    from reelforge import recognition
+
+    def missing(name):
+        raise recognition.RecognitionError("faster-whisper is not installed")
+
+    monkeypatch.setattr(recognition, "_load_model", missing)
+    with pytest.raises(ReelError, match="faster-whisper is not installed"):
+        voice.run(made_script, provider="gpu")
+    assert not fake_voice.jobs
+
+
+def test_recognition_model_that_cannot_be_downloaded_stops_before_any_gpu_job(made_script, reference_voice, fake_voice, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from reelforge import recognition
+
+    def offline(*args, **options):
+        raise OSError("no network")
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=offline))
+    monkeypatch.setattr(recognition, "_MODELS", {})
+    with pytest.raises(ReelError, match="could not be loaded: no network"):
+        voice.run(made_script, provider="gpu")
+    assert not fake_voice.jobs
+
+
+def test_missing_credentials_show_before_the_recognition_model_is_loaded(made_script, reference_voice, monkeypatch):
+    from reelforge import recognition
+    from reelforge.gpu import registry
+    loaded = []
+    monkeypatch.setattr(recognition, "_load_model", loaded.append)
+    with pytest.raises(ReelError) as exc:
+        voice.run(made_script, provider="gpu")
+    assert str(exc.value) == f"voice: {registry.credentials_problem()}"
+    assert loaded == []                                         # a large download on a new machine
 
 
 def test_missing_reference_and_key(made_script, root, monkeypatch):

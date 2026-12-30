@@ -17,7 +17,7 @@ import logging
 
 import numpy as np
 
-from .. import audio, config, media
+from .. import audio, config, media, recognition
 from .. import voice as short_voice
 from ..costs import BudgetExceeded
 from ..providers import ProviderError, choose
@@ -85,7 +85,9 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
             log.info("voice: %d of %d shots to synthesise with %s", len(missing), len(plan), prov.name)
             if prov.probe_before_take:
                 log.info("voice: %s", prov.probe())
-                short_voice.remember_gpu(reel, prov)
+            if prov.whisper_check:
+                recognition.prepare()                   # before any GPU spending
+            short_voice.remember_gpu(reel, prov)
         for i in range(0, len(missing), PREFETCH_GROUP):
             prov.prefetch([(p["text"], 0) for p in missing[i:i + PREFETCH_GROUP]])
             reel.invalidate(output)          # not before: a run that wrote and paid nothing leaves the voice as it was
@@ -116,7 +118,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
         reel.invalidate(output)
         media.normalize_loudness(raw, output, lufs=LUFS)
         final = audio.duration(*audio.read(output))
-    except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded) as exc:
+    except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded,
+            recognition.RecognitionError) as exc:
         raise ReelError(f"voice: {exc}") from exc
     report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "language": language,
               "duration": round(final, 4), "raw_duration": round(t, 4), "lufs_target": LUFS, "sample_rate": SAMPLE_RATE,

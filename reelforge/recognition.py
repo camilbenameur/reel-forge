@@ -50,7 +50,10 @@ def _load_model(name: str):
         try:
             _MODELS[name] = WhisperModel(name, device="cpu", compute_type="int8", local_files_only=True)
         except Exception:  # noqa: BLE001 - model not in the local cache: downloaded once
-            _MODELS[name] = WhisperModel(name, device="cpu", compute_type="int8")
+            try:
+                _MODELS[name] = WhisperModel(name, device="cpu", compute_type="int8")
+            except Exception as exc:  # noqa: BLE001 - network, disk or unknown model name
+                raise RecognitionError(f"the recognition model {name!r} could not be loaded: {exc}") from exc
     return _MODELS[name]
 
 
@@ -61,6 +64,17 @@ def local_engine(path: Path, language: str, model: str) -> list[Word]:
                                                 condition_on_previous_text=False)
     return [Word(w.word.strip(), float(w.start), float(w.end)) for seg in segments for w in (seg.words or [])
             if w.word.strip()]
+
+
+def prepare(model: str | None = None) -> None:
+    """Load the model of the default engine now, so that a missing package or model shows BEFORE a paid synthesis whose takes
+    could not be checked. Nothing to do for a replaced engine."""
+    load = getattr(local_engine, "prepare", None)
+    if load is not None:
+        load(model or config.whisper_model())
+
+
+local_engine.prepare = lambda name: _load_model(name)
 
 
 def _sha1(path: Path) -> str:

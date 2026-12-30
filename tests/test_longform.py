@@ -362,6 +362,25 @@ def test_forced_take_cut_off_while_written_is_not_reused(root, monkeypatch):
     assert lf_voice.run(reel)["shots"][0]["speech"] == whole
 
 
+def insert_first(script):
+    return edit(script, lambda s: s["sections"][0]["shots"].insert(0, {
+        "narration": "A brand new opening shot for this video.", "image_prompt": "A curtain opening on an empty stage"}))
+
+
+def test_inserting_or_removing_a_shot_pays_for_no_other_take(root, synth_calls):
+    reel = tiny_reel(root)
+    before = lf_voice.run(reel)["shots"]
+    cache = reel.read("voice", "shots", "cache.json")
+    reel.write({i: {k: v for k, v in e.items() if k != "file"} for i, e in cache.items()}, "voice", "shots", "cache.json")
+    reel.write(insert_first(SMALL), "script.json")                     # and the cache has the former format, without "file"
+    after = lf_voice.run(reel)["shots"]
+    assert len(synth_calls) == 4 and synth_calls[-1].startswith("A brand new opening")
+    assert [s["speech"] for s in after[1:]] == [s["speech"] for s in before]
+    reel.write(SMALL, "script.json")
+    assert [s["speech"] for s in lf_voice.run(reel)["shots"]] == [s["speech"] for s in before]
+    assert len(synth_calls) == 4
+
+
 def test_voice_section_pause(root):
     reel = tiny_reel(root)
     shots = lf_voice.run(reel)["shots"]
@@ -495,6 +514,29 @@ def test_voice_that_stopped_halfway_is_resumed_with_its_provider(root, reference
     assert [len(j["request"]["segments"]) for j in fake_voice.jobs.values()] == [2]     # both takes were kept: nothing paid again
 
 
+def test_missing_recognition_model_stops_before_any_gpu_job(root, reference_voice, fake_voice, monkeypatch):
+    from reelforge import recognition
+
+    def missing(name):
+        raise recognition.RecognitionError("faster-whisper is not installed")
+
+    monkeypatch.setattr(recognition, "_load_model", missing)
+    with pytest.raises(ReelError, match="faster-whisper is not installed"):
+        lf_voice.run(tiny_reel(root), provider="gpu")
+    assert not fake_voice.jobs
+
+
+def test_missing_credentials_show_before_the_recognition_model_is_loaded(root, reference_voice, monkeypatch):
+    from reelforge import recognition
+    from reelforge.gpu import registry
+    loaded = []
+    monkeypatch.setattr(recognition, "_load_model", loaded.append)
+    with pytest.raises(ReelError) as exc:
+        lf_voice.run(tiny_reel(root), provider="gpu")
+    assert str(exc.value) == f"voice: {registry.credentials_problem()}"
+    assert loaded == []                                         # a large download on a new machine
+
+
 # --- images ---------------------------------------------------------------------------------------------------------------------
 
 class PaidImages:
@@ -509,6 +551,7 @@ class PaidImages:
         return "paid-1"
 
     def generate(self, prompt, out_png, *, width, height, seed):
+        assert out_png.parent.is_dir()                          # a plug-in need not create it
         PaidImages.made.append(out_png.stem)
         images.StubImages().generate(prompt, out_png, width=width, height=height, seed=seed)
         return {"model": "paid-test"}
@@ -638,6 +681,19 @@ def test_image_budget_blocks_before_any_spend(root, monkeypatch):
     assert len(PaidImages.made) == 3 and reel.ledger.total("images") == pytest.approx(1.5)
     images.run(reel, provider=f"{__name__}:PaidImages")                 # cached: no new spend
     assert len(PaidImages.made) == 3 and reel.ledger.total("images") == pytest.approx(1.5)
+
+
+def test_inserting_a_shot_pays_for_one_image(root):
+    reel = tiny_reel(root)
+    PaidImages.made.clear()
+    first = images.run(reel, provider=f"{__name__}:PaidImages")
+    content = {m["key"]: reel.path(m["file"]).read_bytes() for m in first.values()}
+    reel.write(insert_first(SMALL), "script.json")
+    second = images.run(reel, provider=f"{__name__}:PaidImages")
+    assert len(PaidImages.made) == 4 and reel.ledger.total("images") == pytest.approx(2.0)
+    assert len({m["file"] for m in second.values()}) == 4
+    assert [second[f"shot-00{n + 1}"]["key"] for n in (1, 2, 3)] == [first[f"shot-00{n}"]["key"] for n in (1, 2, 3)]
+    assert all(reel.path(m["file"]).read_bytes() == content[m["key"]] for m in second.values() if m["key"] in content)
 
 
 def test_image_budget_counts_what_was_already_spent(root, monkeypatch):
@@ -834,6 +890,21 @@ def test_images_without_provider_are_never_replaced_by_placeholders(root, monkey
     assert {e["provider"] for e in images.run(reel, provider="stub").values()} == {"stub"}
 
 
+def test_files_provider_follows_an_inserted_shot(root):
+    reel = tiny_reel(root)
+    folder = supplied_pictures(reel)
+    first = images.run(reel, provider="files")
+    content = [reel.path(m["file"]).read_bytes() for m in first.values()]
+    reel.write(insert_first(SMALL), "script.json")
+    for n in (3, 2, 1):                                                    # the user renames the pictures after their shots
+        (folder / f"shot-00{n}.png").rename(folder / f"shot-00{n + 1}.png")
+    images.StubImages().generate("new", folder / "shot-001.png", width=400, height=400, seed=9)
+    second = images.run(reel, provider="files")
+    assert len({m["file"] for m in second.values()}) == 4
+    after = [reel.path(second[f"shot-00{n}"]["file"]).read_bytes() for n in (1, 2, 3, 4)]
+    assert after[1:] == content and after[0] not in content
+
+
 def test_png_encoder_round_trip(tmp_path):
     import numpy as np
     out = tmp_path / "x.png"
@@ -894,6 +965,13 @@ def test_chapters_merge_short_sections():
                        {"title": "C", "start": 35, "end": 90}]}
     assert [c["title"] for c in package.chapters(tl)] == ["A", "C"]
     assert package.timestamp(65) == "1:05" and package.timestamp(3700) == "1:01:40"
+
+
+def test_chapters_after_a_short_opening_last_ten_seconds():
+    from reelforge.longform import package
+    tl = {"sections": [{"title": "A", "start": 0, "end": 8}, {"title": "B", "start": 8, "end": 60},
+                       {"title": "C", "start": 60, "end": 120}]}
+    assert package.chapters(tl) == [{"start": 0.0, "title": "A"}, {"start": 60, "title": "C"}]
 
 
 def run_pipeline(reel):

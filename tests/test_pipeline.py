@@ -142,6 +142,27 @@ def test_render_requires_node_modules(aligned):
         render.run(aligned)
 
 
+def test_render_corrects_the_audio_lag(aligned, root, monkeypatch):
+    mouth.run(aligned)
+    timeline.run(aligned)
+    (root / "studio" / "node_modules").mkdir()
+    real, ff, wav, lags = subprocess.run, media.find_binary("ffmpeg"), aligned.path("voice.wav"), []
+
+    def run(cmd, *a, **kw):
+        if not cmd[0].endswith("npx"):
+            return real(cmd, *a, **kw)
+        out = aligned.path("render.mp4")
+        real([ff, "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=white:s=64x64:r=30:d=12", "-i", wav, "-af", "adelay=60:all=1",
+              "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", out], check=True)
+        lags.append(render.measure_lag(out, wav, ff))
+        return subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+    monkeypatch.setattr(render.subprocess, "run", run)
+    render.run(aligned)
+    assert lags and lags[0] > 0.04
+    assert abs(render.measure_lag(aligned.path("render.mp4"), wav, ff)) < 0.015
+
+
 def test_render_check_package(aligned, root, monkeypatch):
     mouth.run(aligned)
     timeline.run(aligned)
@@ -162,19 +183,15 @@ def test_render_check_package(aligned, root, monkeypatch):
 
 
 def test_visual_review_is_advisory(made_script, monkeypatch):
-    made_script.path("render.mp4").write_bytes(b"video")
-    monkeypatch.setattr(check, "probe", lambda video: {})
-    monkeypatch.setattr(check, "check_technical", lambda info, res: None)
-    monkeypatch.setattr(check.media, "measure_loudness", lambda video: None)
-    monkeypatch.setattr(check, "analysis_frames", lambda video: [])
-    monkeypatch.setattr(check, "frozen_runs", lambda frames, threshold: [])
-    monkeypatch.setattr(check, "empty_runs", lambda frames: [])
-    monkeypatch.setattr(check, "contact_sheet", lambda video, output: 40)
-    monkeypatch.setattr(check, "visual_review", lambda reel, sheet: {
-        "verdict": "needs_fixes", "problems": [{"second": 3, "severity": "blocking", "description": "text cut off"}]})
+    media.run([media.find_binary("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=30:duration=2",
+               "-f", "lavfi", "-i", "sine=frequency=300:duration=2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+               "-c:a", "aac", made_script.path("render.mp4")])
+    monkeypatch.setattr(check, "visual_review", lambda reel, sheet: {"verdict": "needs_fixes", "problems": [
+        {"second": 1, "severity": "blocking", "description": "text cut off"}]})
     res = check.run(made_script, review=True)
-    assert res.errors == []
-    assert "visual review (~3 s, blocking): text cut off" in res.warnings
+    assert "visual review (~1 s, blocking): text cut off" in res.warnings and res.errors == []
+    again = check.run(made_script)                                          # what the next `continue` reads
+    assert again.warnings == res.warnings and again.errors == []
 
 
 def test_render_cut_off_is_redone(aligned, root, monkeypatch):
@@ -470,6 +487,18 @@ def test_cli_all_with_approval_stub(root, capsys, monkeypatch):
         assert (folder / name).exists(), name
     code, out, _ = run_cli(capsys, "status")
     assert "[x] package" in out
+
+
+def test_continue_stops_on_a_refused_voice_take(made_script, reference_voice, fake_voice, fake_whisper):
+    fake_whisper.fixed = [Word("nonsense", 0, 1), Word("words", 1, 2)]
+    jobs = []
+    for _ in range(2):                                                      # the second run finds voice.wav up to date
+        with pytest.raises(ReelError, match=r"voice: .*beat\(s\) 0") as exc:
+            cli.continue_(made_script, provider="gpu")
+        assert "--force-voice" not in str(exc.value)                        # same text, same seeds: the same takes paid again
+        assert made_script.path("voice.wav").exists() and not made_script.path("words.json").exists()
+        jobs.append(len(fake_voice.jobs))
+    assert jobs[0] == jobs[1] > 0
 
 
 def test_provenance_files_without_an_excerpt_claim_nothing(root):

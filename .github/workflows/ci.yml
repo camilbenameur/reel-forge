@@ -39,7 +39,7 @@ jobs:
         run: python -m pytest -q -m "not gpu and not network" --timeout=300
 
   studio:
-    name: Studio (typecheck)
+    name: Studio (typecheck, catalog, still)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -56,3 +56,9 @@ jobs:
           cache-dependency-path: studio/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
+      - name: The committed scene catalog matches the sources
+        run: |
+          node ../reelforge/node/export-catalog.mjs ..
+          git diff --exit-code -- scenes.catalog.json
+      - name: The studio bundles and renders one frame
+        run: npm run still:scenes

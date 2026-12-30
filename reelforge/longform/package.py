@@ -29,10 +29,11 @@ Nothing is published by the tool. Tick each box by hand.
 
 
 def chapters(tl: dict[str, Any]) -> list[dict[str, Any]]:
-    """Chapters from the sections; a section shorter than ``CHAPTER_MIN_S`` is merged into the previous chapter."""
+    """Chapters from the sections; a section shorter than ``CHAPTER_MIN_S`` is merged into the previous chapter, and
+    a section that starts before the previous chapter has lasted that long (short opening) is merged too."""
     out: list[dict[str, Any]] = []
     for section in tl["sections"]:
-        if out and section["end"] - section["start"] < CHAPTER_MIN_S:
+        if out and (section["end"] - section["start"] < CHAPTER_MIN_S or section["start"] - out[-1]["start"] < CHAPTER_MIN_S):
             continue
         out.append({"start": 0.0 if not out else section["start"], "title": section["title"]})
     return out
