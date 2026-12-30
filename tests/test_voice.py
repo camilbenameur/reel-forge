@@ -121,6 +121,14 @@ def test_more_takes_keep_the_block_size_of_the_voice(made_script, reference_voic
     assert segments == 2 * len(rep["blocks"])                   # one more take per block, none redone
 
 
+def test_rechoose_after_a_voice_per_beat_goes_back_to_the_takes(made_script, reference_voice, fake_voice, monkeypatch):
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    voice.run(made_script, provider="gpu", takes=2)
+    voice.run(made_script, provider="gpu", split="beat")
+    jobs = len(fake_voice.jobs)
+    assert voice.run(made_script, provider="gpu", rechoose=True)["split"] == "continuous" and len(fake_voice.jobs) == jobs
+
+
 def test_forced_rechoose_keeps_the_paid_takes(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.texts = spoken_blocks(made_script)
     voice.run(made_script, provider="gpu", takes=2)

@@ -378,6 +378,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         kept = stopped
     elif previous.get("fingerprint") == fingerprint:
         kept = previous
+    if rechoose and kept.get("split") != "continuous":          # only continuous takes can be re-scored
+        kept = {}
     mode, block_max = layout(kept.get("split") or prov.default_split,
                              kept.get("block_max") or config.DEFAULT_VOICE_BLOCK_MAX)
     if previous and not rechoose and previous.get("fingerprint") == fingerprint:
