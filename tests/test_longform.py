@@ -159,6 +159,19 @@ def test_asking_again_without_options_keeps_the_script(root, caplog):
     assert "script.json is rewritten" in caplog.text and reel.language == "fr"
 
 
+def test_another_length_rewrites_the_script_of_a_reel_that_did_not_record_it(root):
+    reel = lf_script.new("Same topic", 8.0, "same")
+    title = lf_script.run(reel)["title"]
+    older = reel.state["script"]
+    del older["target_minutes"]
+    reel.update_state(script=older)
+    reel.write({**reel.read("script.json"), "title": "Edited by hand"}, "script.json")
+    lf_script.run(lf_script.new("Same topic", slug="same"))
+    assert reel.read("script.json")["title"] == "Edited by hand"            # same length: kept
+    lf_script.run(lf_script.new("Same topic", 15.0, "same"))
+    assert reel.read("script.json")["title"] == title
+
+
 def test_cli_without_minutes_keeps_the_length_of_the_reel(root):
     for argv, minutes in ((["--minutes", "15"], 15), ([], 15), (["--minutes", "5"], 5)):
         assert cli.main(["long", "new", "Same topic", *argv]) == 0

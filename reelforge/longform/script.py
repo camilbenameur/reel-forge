@@ -135,6 +135,9 @@ def new(topic: str, minutes: float | None = None, slug: str | None = None, langu
     extra: dict[str, Any] = {}
     if size:
         extra["width"], extra["height"] = parse_size(size)
+    written = state.get("script")
+    if written and "target_minutes" not in written:     # older reel: script.json was written for the length it asked for then
+        extra["script"] = {**written, "target_minutes": float(state.get("target_minutes", 8))}
     brief = reel.path("brief.md")
     if not brief.exists():
         write_text_atomic(brief, f"# {topic.strip()}\n\nTarget length: {minutes:g} minutes. Language: {lang}.\n\n"
