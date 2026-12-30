@@ -700,3 +700,14 @@ def test_a_layout_variable_waits_for_the_gpu_to_be_asked(made_script, reference_
     monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
     redone = voice.run(made_script, provider="gpu")
     assert (redone["split"], redone["block_max"]) != (before["split"], before["block_max"])
+
+
+def test_rechoose_without_takes_advises_a_command_that_a_gpu_reel_accepts(made_script, reference_voice, fake_voice, monkeypatch):
+    monkeypatch.delenv("REELFORGE_VOICE", raising=False)
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    voice.run(made_script, provider="gpu")
+    lengthen_first_beat(made_script)                            # no take of this text yet
+    with pytest.raises(ReelError, match="run `voice --provider gpu --takes N` first"):
+        voice.run(made_script, provider="gpu", rechoose=True)
+    voice.run(made_script, provider="gpu", takes=2)
+    assert voice.run(made_script, provider="gpu", rechoose=True)["provider"] == "gpu"

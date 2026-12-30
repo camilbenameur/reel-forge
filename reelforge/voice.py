@@ -243,7 +243,7 @@ def _block_takes(provider: VoiceProvider, reel: Reel, j: int, spoken: str, n: in
     if legacy:
         shutil.copyfile(reel.path("voice", f"block-{j:02d}.wav"), _take_file(reel, j, 1))
     if rechoose and not takes:
-        raise ReelError(f"voice --rechoose: block {j} has no cached take (run voice --takes N first)")
+        raise ReelError(f"voice --rechoose: block {j} has no cached take (run `voice --provider gpu --takes N` first)")
     if not rechoose:
         missing = n - sum(1 for p in takes if p["info"]["ok"])
         if missing > 0:
