@@ -339,6 +339,20 @@ def reference_warning() -> str | None:
             "replace it with another reference before publishing if a specific voice is wanted")
 
 
+def _warn_layout_not_applied(kept: dict, made: str) -> None:
+    """The split and block size variables never redo a paid voice unasked: say so instead of dropping them silently."""
+    split, variable = kept.get("split"), config.voice_split_variable()      # a long-form report has neither
+    size, asked_size = kept.get("block_max"), os.environ.get("REELFORGE_VOICE_BLOCK_MAX", "").strip()
+    ignored = []
+    if split and variable and variable != split and variable != kept.get("split_variable", variable):
+        ignored.append("REELFORGE_VOICE_SPLIT")
+    if size and asked_size and asked_size != str(size):
+        ignored.append("REELFORGE_VOICE_BLOCK_MAX")
+    if ignored:
+        log.warning("%s not applied: no provider is asked, so the voice made with %s is kept as it is (ask for %s with the "
+                    "provider option or REELFORGE_VOICE to redo it)", " and ".join(ignored), made, made)
+
+
 def paid_voice(reel: Reel, provider: str | None, redo: bool, force: bool) -> dict | None:
     """A GPU voice, or a GPU run that failed, is never paid again unasked and never replaced by beeps unasked. Without the
     provider option nor REELFORGE_VOICE, returns that voice's report while it still matches the script (and no ``redo`` is asked),
@@ -360,6 +374,7 @@ def paid_voice(reel: Reel, provider: str | None, redo: bool, force: bool) -> dic
         previous = reel.read("voice", "takes.json")
         if previous.get("provider") == made:            # not the beeps made before a GPU run that failed
             log.info("voice.wav was made with %s and no provider is asked: kept", made)
+            _warn_layout_not_applied(previous, made)
             return previous
     raise ReelError(f"voice: this reel's voice was made with {made} (or a {made} run failed) and no provider is asked: ask for "
                     f"{made} again (provider option or REELFORGE_VOICE), or for stub with the voice step forced to replace it "

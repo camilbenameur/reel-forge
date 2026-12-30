@@ -683,3 +683,20 @@ def test_force_uses_the_raw_takes_of_a_stopped_run(made_script, reference_voice,
     paid = _bought(fake_voice)
     voice.run(made_script, provider="gpu", force=True)
     assert _bought(fake_voice) == paid and not made_script.exists("voice", "raw")
+
+
+@pytest.mark.parametrize("variable, value", [("REELFORGE_VOICE_SPLIT", "beat"), ("REELFORGE_VOICE_BLOCK_MAX", "120")])
+def test_a_layout_variable_waits_for_the_gpu_to_be_asked(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch,
+                                                         caplog, variable, value):
+    monkeypatch.delenv("REELFORGE_VOICE", raising=False)
+    fake_whisper.texts = spoken_blocks(made_script)
+    before = voice.run(made_script, provider="gpu")
+    paid, jobs = made_script.path("voice.wav").read_bytes(), len(fake_voice.jobs)
+    assert voice.run(made_script) == before and "not applied" not in caplog.text
+    monkeypatch.setenv(variable, value)
+    assert voice.run(made_script) == before                       # what `continue` does: nothing paid, and it is said
+    assert len(fake_voice.jobs) == jobs and made_script.path("voice.wav").read_bytes() == paid
+    assert f"{variable} not applied" in caplog.text
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    redone = voice.run(made_script, provider="gpu")
+    assert (redone["split"], redone["block_max"]) != (before["split"], before["block_max"])

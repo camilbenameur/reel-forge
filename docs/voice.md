@@ -83,6 +83,9 @@ takes a stopped `--force` run has paid for are the ones used next. Delete `voice
   other split, when `REELFORGE_VOICE_SPLIT` is changed to the other split, or when `REELFORGE_VOICE_BLOCK_MAX` asks for
   another block size. A `REELFORGE_VOICE_SPLIT` that was already set when `--split` was used does not undo it. `--force`
   goes back to the split and block size of the options and variables, else those of the provider.
+  On a reel voiced on the GPU, all of this needs the GPU to be asked for (`--provider gpu` or `REELFORGE_VOICE=gpu`). Without
+  it, a voice that matches the script is kept as it is, with a warning when a variable asks for another split or block size,
+  and `--split` or `--force` is refused.
 - `--takes N` (or `REELFORGE_VOICE_TAKES`, 3 or 4 suggested on the GPU): N valid takes per block with different seeds; the best
   is kept (lowest word error rate, then highest score). `--rechoose` re-scores cached takes without any GPU call.
 - Every take is checked: silence, duration against word count, silence in the middle, faster-whisper word error rate. A
