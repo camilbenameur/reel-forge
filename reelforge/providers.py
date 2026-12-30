@@ -21,7 +21,6 @@ import io
 import logging
 import math
 import os
-import shutil
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +28,7 @@ import numpy as np
 from . import config, costs
 from .gpu import registry
 from .gpu.base import GPUError
+from .reel import write_bytes_atomic
 from .text import base
 
 log = logging.getLogger("reelforge.providers")
@@ -76,6 +76,7 @@ class VoiceProvider:
     default_split = "beat"         # ``continuous`` for a voice that holds prosody over a block
     multi_take = False             # True: can produce N takes of one block (best of N)
     probe_before_take = False      # True: voice.py calls probe() before the first real synthesis
+    keeps_takes = False            # True: what prefetch() received stays on disk until release()
     model: str | None = None       # voice model name (report)
 
     def synthesize(self, text: str, attempt: int = 0) -> bytes:
@@ -83,9 +84,6 @@ class VoiceProvider:
 
     def prefetch(self, requests: list[tuple[str, int]]) -> None:
         """Prepare in advance the takes (text, attempt) that voice.py will need: nothing by default."""
-
-    def forget(self) -> None:
-        """Drop every take kept for a resumed run: the caller wants everything redone."""
 
     def release(self, recorded: list[tuple[str, int]]) -> None:
         """The step is complete: drop the copies of the takes it used and of those it has `recorded` (text, attempt). A take
@@ -152,6 +150,7 @@ class GPUVoice(VoiceProvider):
     default_split = "continuous"
     multi_take = True
     probe_before_take = True
+    keeps_takes = True
 
     def __init__(self, language: str = "en", *, reference_dir: Path | None = None, reel_dir: Path | None = None,
                  client=None, reference=None):
@@ -261,13 +260,10 @@ class GPUVoice(VoiceProvider):
         file = self._raw_file(text, attempt)
         if file is None:
             return
-        file.parent.mkdir(parents=True, exist_ok=True)
         defect = self._defects.get((text, attempt))
-        if defect:
-            file.with_suffix(".defect").write_text(defect, encoding="utf-8")
-        partial = file.with_suffix(".part")
-        partial.write_bytes(data)
-        partial.replace(file)             # never a truncated take under the final name
+        if defect:                        # the defect first: a take on disk always has its verdict
+            write_bytes_atomic(file.with_suffix(".defect"), defect.encode("utf-8"))
+        write_bytes_atomic(file, data)    # never a truncated take under the final name
 
     def _recall(self, text: str, attempt: int) -> bool:
         """Load a take bought by an earlier run into memory; False if there is none."""
@@ -280,18 +276,13 @@ class GPUVoice(VoiceProvider):
             self._defects[(text, attempt)] = defect.read_text(encoding="utf-8")
         return True
 
-    def forget(self) -> None:
-        folder = self._raw_dir()
-        if folder is not None:
-            shutil.rmtree(folder, ignore_errors=True)
-
     def release(self, recorded: list[tuple[str, int]]) -> None:
         folder = self._raw_dir()
         if folder is None:
             return
         for text, attempt in self._used.union(recorded):
             file = self._raw_file(text, attempt)
-            for copy in (file, file.with_suffix(".defect"), file.with_suffix(".part")):
+            for copy in (file, file.with_suffix(".defect")):
                 with contextlib.suppress(OSError):
                     copy.unlink()
         with contextlib.suppress(OSError):

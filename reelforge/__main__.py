@@ -63,8 +63,9 @@ def continue_(reel: Reel, force_voice: bool = False, provider: str | None = None
             report = run_step(name, reel, force_voice, provider=provider, **options)
             rejected = (report or {}).get("rejected_beats")
             if rejected:
+                again = "continue --provider gpu" if report.get("provider") == "gpu" else "continue"     # never paid unasked
                 raise ReelError("voice: take(s) refused by the checks for beat(s) " + ", ".join(map(str, rejected))
-                                + " (numbered from 0): edit their text in script.json, then run `continue` again")
+                                + f" (numbered from 0): edit their text in script.json, then run `{again}` again")
         else:
             result = run_step(name, reel, False)
             if name == "check":
@@ -93,9 +94,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--language", choices=config.LANGUAGES)
     v = sp.add_parser("voice", help="voice.wav (gpu | stub)")
     reel_arg(v)
-    v.add_argument("--provider", choices=config.VOICE_PROVIDERS)
-    v.add_argument("--split", choices=config.VOICE_SPLITS, help="continuous blocks or one request per beat "
-                                                                "(default: the provider's own)")
+    voice_help = ("voice provider (default REELFORGE_VOICE, else stub; a GPU voice is kept or the step refuses, and stub "
+                  "replaces it only when the voice step is forced)")
+    v.add_argument("--provider", choices=config.VOICE_PROVIDERS, help=voice_help)
+    v.add_argument("--split", choices=config.VOICE_SPLITS, help="continuous blocks or one request per beat (default: that "
+                                                                "of the up-to-date voice, else the provider's own)")
     v.add_argument("--takes", type=int, help="valid takes kept per block, the best is retained (default 1; 3 or 4 on the GPU)")
     v.add_argument("--rechoose", action="store_true", help="re-score the cached takes and reassemble, without any GPU call")
     for name, help_ in (("align", "words.json (forced alignment)"), ("mouth", "mouth.json (lip-sync keys)"),
@@ -113,13 +116,11 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--approve-script", action="store_true", help="do not stop: continue to package without a review")
     a.add_argument("--force-script", action="store_true", help="rewrite script.json even if it is up to date")
     a.add_argument("--force-voice", action="store_true", help="redo the voice (paid GPU) even if it is up to date")
-    a.add_argument("--provider", choices=config.VOICE_PROVIDERS, help="voice provider (default REELFORGE_VOICE, else the one "
-                                                                         "the reel was voiced with, else stub)")
+    a.add_argument("--provider", choices=config.VOICE_PROVIDERS, help=voice_help)
     c = sp.add_parser("continue", help="voice -> package on a reviewed script")
     reel_arg(c, force=False)
     c.add_argument("--force-voice", action="store_true", help="redo the voice (paid GPU) even if it is up to date")
-    c.add_argument("--provider", choices=config.VOICE_PROVIDERS, help="voice provider (default REELFORGE_VOICE, else the one "
-                                                                         "the reel was voiced with, else stub)")
+    c.add_argument("--provider", choices=config.VOICE_PROVIDERS, help=voice_help)
     st = sp.add_parser("status", help="progress of a reel")
     reel_arg(st, force=False)
     ca = sp.add_parser("catalog", help="list the scene catalog (studio/scenes.catalog.json)")

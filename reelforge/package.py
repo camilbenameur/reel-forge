@@ -90,6 +90,7 @@ def run(reel: Reel, force: bool = False) -> dict:
     warnings = []
     if video.exists():
         if not reel.is_fresh(cover, video) or force:
+            reel.invalidate(cover)
             try:
                 media.run([media.find_binary("ffmpeg"), "-y", "-v", "error", "-ss", f"{COVER_AT_S}", "-i", str(video),
                            "-frames:v", "1", "-q:v", "2", str(cover)])

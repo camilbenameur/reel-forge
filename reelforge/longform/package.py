@@ -71,6 +71,7 @@ def run(reel: Reel, force: bool = False) -> dict[str, Any]:
     warnings = []
     if video.exists():
         if not reel.is_fresh(thumb, video) or force:
+            reel.invalidate(thumb)
             try:
                 media.run([media.find_binary("ffmpeg"), "-y", "-v", "error", "-ss", f"{min(THUMBNAIL_AT_S, tl['durationInFrames'] / tl['fps'] / 2):.2f}",
                            "-i", str(video), "-frames:v", "1", "-q:v", "2", str(thumb)])

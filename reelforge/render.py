@@ -168,6 +168,7 @@ def run(reel: Reel, force: bool = False) -> str:
     env["NODE_OPTIONS"] = (env.get("NODE_OPTIONS", "") + " --dns-result-order=ipv4first").strip()
     cmd = command(reel)
     log.info("render: %s", " ".join(cmd))
+    reel.invalidate(output)             # Remotion writes straight to render.mp4, then fix_av corrects it
     proc = subprocess.run(cmd, cwd=str(studio), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     reel.path("qa").mkdir(exist_ok=True)
     reel.path("qa", "render.log").write_text((proc.stdout or "") + "\n" + (proc.stderr or ""), encoding="utf-8")

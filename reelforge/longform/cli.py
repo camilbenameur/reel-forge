@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import os
 from typing import Any
 
 from .. import config
 from ..reel import Reel, ReelError, find
-from ..voice import step_provider
 from . import MAX_MINUTES, MIN_MINUTES, require_longform
 from . import script as script_mod
 
@@ -50,8 +50,9 @@ def estimate(reel: Reel, image_provider: str | None = None) -> str:
     budget = config.images_budget()
     cost = report.shots * float(prov.cost_usd)
     cap = "no cap" if budget is None else f"cap {budget:.2f} USD"
+    voice = config.voice_provider(os.environ.get("REELFORGE_VOICE") or (reel.state.get("voice") or {}).get("provider"))
     return "\n".join([f"{report.shots} shots, {report.word_count} words, about {report.estimated_duration / 60:.1f} min of speech",
-                      f"voice: {step_provider(reel, None, force=True)} (GPU voice is billed by compute time: `python -m reelforge gpu costs`)",
+                      f"voice: {voice} (GPU voice is billed by compute time: `python -m reelforge gpu costs`)",
                       f"images: {prov.name}, up to {report.shots} x {prov.cost_usd:g} = {cost:.2f} USD ({cap})"])
 
 
@@ -64,8 +65,9 @@ def continue_(reel: Reel, *, force_voice: bool = False, voice_provider: str | No
         if name == "voice":
             report = run_step(name, reel, force_voice, provider=voice_provider)
             if report["rejected_shots"]:
+                again = "long continue --voice-provider gpu" if report.get("provider") == "gpu" else "long continue"
                 raise ReelError("voice: take(s) refused by the checks for " + ", ".join(report["rejected_shots"])
-                                + ": edit the narration of these shots in script.json, then run `continue` again")
+                                + f": edit the narration of these shots in script.json, then run `{again}` again")
         elif name == "images":
             run_step(name, reel, False, provider=image_provider)
         else:
@@ -88,7 +90,8 @@ def add_parser(sp: argparse._SubParsersAction) -> None:
 
     def creation(parser: argparse.ArgumentParser) -> None:
         parser.add_argument("topic")
-        parser.add_argument("--minutes", type=float, default=8.0, help=f"target length, {MIN_MINUTES:g} to {MAX_MINUTES:g} (default 8)")
+        parser.add_argument("--minutes", type=float,
+                            help=f"target length, {MIN_MINUTES:g} to {MAX_MINUTES:g} (default: the reel's own, 8 for a new one)")
         parser.add_argument("--slug")
         parser.add_argument("--language", choices=config.LANGUAGES)
         parser.add_argument("--size", help="video size WIDTHxHEIGHT (default 1920x1080)")
@@ -105,9 +108,12 @@ def add_parser(sp: argparse._SubParsersAction) -> None:
     reel_arg(c, force=False)
     for parser in (a, c):
         parser.add_argument("--force-voice", action="store_true", help="redo the voice (paid on the GPU) even if up to date")
-        parser.add_argument("--voice-provider", choices=config.VOICE_PROVIDERS, help="default REELFORGE_VOICE, else the reel's last "
-                                                                                       "voice provider, else stub")
-        parser.add_argument("--image-provider", help="stub | files | package.module:Class (default REELFORGE_IMAGES or stub)")
+        parser.add_argument("--voice-provider", choices=config.VOICE_PROVIDERS,
+                            help="default REELFORGE_VOICE, else stub; a GPU voice is kept or the step refuses, and stub "
+                                 "replaces it only with --force-voice")
+        parser.add_argument("--image-provider",
+                            help="stub | files | package.module:Class (default REELFORGE_IMAGES, else stub; over pictures of "
+                                 "another provider: files reads them again, others are kept or the step refuses)")
     v = ls.add_parser("voice", help="voice.wav, one take per shot")
     reel_arg(v)
     v.add_argument("--provider", choices=config.VOICE_PROVIDERS)

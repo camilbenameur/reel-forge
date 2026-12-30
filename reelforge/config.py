@@ -11,7 +11,7 @@ Environment variables (all optional):
     REELFORGE_EFFORT               optional effort level passed to the model
     REELFORGE_CLAUDE_TIMEOUT       seconds allowed to one ``claude -p`` call (default 900)
     CLAUDE_BIN                     path of the ``claude`` binary (``claude-code`` mode)
-    REELFORGE_VOICE                gpu | stub (default: the provider the reel was last voiced with, else stub)
+    REELFORGE_VOICE                gpu | stub (default stub; a reel voiced on the GPU is kept, or the voice step refuses)
     REELFORGE_GPU_DAILY_CAP        daily GPU spending cap in USD (default 3), see ``costs``
     REELFORGE_GPU_PROVIDER         serverless GPU provider (default: bundled adapter; credentials: README, section Providers)
     REELFORGE_VOICE_SPLIT          continuous | beat (default: the provider's own: continuous for gpu, beat for stub)
@@ -177,10 +177,10 @@ def voice_split(value: str | None = None, default: str = "beat") -> str:
     return name
 
 
-def voice_block_max() -> int:
+def voice_block_max(default: int = DEFAULT_VOICE_BLOCK_MAX) -> int:
     raw = (os.environ.get("REELFORGE_VOICE_BLOCK_MAX") or "").strip()
     if not raw:
-        return DEFAULT_VOICE_BLOCK_MAX
+        return default
     try:
         n = int(raw)
     except ValueError:

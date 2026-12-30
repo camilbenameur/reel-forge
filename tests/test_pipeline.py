@@ -177,6 +177,63 @@ def test_visual_review_is_advisory(made_script, monkeypatch):
     assert "visual review (~3 s, blocking): text cut off" in res.warnings
 
 
+def test_render_cut_off_is_redone(aligned, root, monkeypatch):
+    mouth.run(aligned)
+    timeline.run(aligned)
+    (root / "studio" / "node_modules").mkdir()
+    real, calls = subprocess.run, []
+
+    def run(cmd, *args, **kwargs):
+        if "remotion" not in cmd:
+            return real(cmd, *args, **kwargs)
+        calls.append(cmd)
+        aligned.path("render.mp4").write_bytes(b"half a video")
+        if len(calls) == 1:
+            raise KeyboardInterrupt
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(render.subprocess, "run", run)
+    with pytest.raises(KeyboardInterrupt):
+        render.run(aligned)
+    render.run(aligned)
+    render.run(aligned)
+    assert len(calls) == 2                                                  # redone once, then up to date
+
+
+def test_cover_cut_off_is_redone(made_script, monkeypatch):
+    made_script.path("render.mp4").write_bytes(b"video")
+
+    def cut_off(cmd, *args, **kwargs):
+        made_script.path("cover.jpg").write_bytes(b"half")
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(media, "run", cut_off)
+        with pytest.raises(KeyboardInterrupt):
+            package.run(made_script)
+    monkeypatch.setattr(media, "run", lambda cmd, *args, **kwargs: made_script.path("cover.jpg").write_bytes(b"whole"))
+    package.run(made_script)
+    assert made_script.path("cover.jpg").read_bytes() == b"whole"
+
+
+def test_first_check_cut_off_before_its_result_is_redone(made_script, monkeypatch):
+    import numpy as np
+    made_script.path("render.mp4").write_bytes(b"video")
+    monkeypatch.setattr(check, "probe", lambda video: {})
+    monkeypatch.setattr(check, "check_technical", lambda info, res: None)
+    monkeypatch.setattr(check, "analysis_frames", lambda video: np.zeros((1, 96, 54), dtype=np.uint8))
+    monkeypatch.setattr(check, "contact_sheet", lambda video, sheet: 0)
+
+    def killed(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(check, "write_json", killed)
+        with pytest.raises(KeyboardInterrupt):
+            check.run(made_script)
+    assert check.run(made_script).errors == []
+
+
 def test_check_detects_frozen_and_empty():
     import numpy as np
     frames = np.zeros((60, 96, 54), dtype=np.uint8)

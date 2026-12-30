@@ -87,7 +87,7 @@ CRLF and BOM files are read correctly. A secret value is never printed, logged o
 | `REELFORGE_LLM` | `stub` (default, fixtures) / `api` (publishable) / `claude-code` (test only: reel flagged not publishable) |
 | `REELFORGE_ANTHROPIC_API_KEY` | key for `api` mode |
 | `REELFORGE_LLM_BUDGET` | LLM cap per reel in USD (default 5; `0` forbids spending; `off` removes the cap) |
-| `REELFORGE_VOICE` | `stub` / `gpu` (default: the provider the reel was last voiced with, else `stub`) |
+| `REELFORGE_VOICE` | `stub` (default) / `gpu`; a GPU voice is never replaced or paid again unasked |
 | `REELFORGE_GPU_PROVIDER` | serverless GPU provider (default: the bundled adapter, see [Providers](#providers)) |
 | `REELFORGE_GPU_DAILY_CAP` | daily GPU cap in USD, all reels together (default 3) |
 | `REELFORGE_LANGUAGE` | default reel language (`en` or `fr`) |
@@ -108,9 +108,9 @@ only talks to a provider-neutral interface; see [Providers](#providers).
     python -m reelforge continue              # keeps the GPU voice of the reel
     python -m reelforge gpu status | balance | costs | stop
 
-Without `--provider` or `REELFORGE_VOICE`, a reel keeps the provider it was last voiced with: `continue` redoes the voice on the
-GPU if the script changed. The stub refuses to replace a GPU voice, even with `REELFORGE_VOICE=stub`, unless the voice step is
-forced (`voice --provider stub --force`).
+Without `--provider` or `REELFORGE_VOICE`, a reel voiced on the GPU keeps that voice while it matches the script, and the step
+refuses otherwise: nothing is paid again unasked. The stub refuses to replace a GPU voice, even with `REELFORGE_VOICE=stub`,
+unless the voice step is forced (`voice --provider stub --force`).
 
 Measured numbers: see the table of the bundled adapter in [Providers](#providers).
 

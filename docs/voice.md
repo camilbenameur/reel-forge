@@ -10,11 +10,11 @@ The narration is made by Qwen3-TTS (Apache-2.0) running on a serverless GPU prov
 | `gpu` | production | Qwen3-TTS 12Hz 1.7B Base cloning of the reference voice |
 | `stub` | tests | deterministic beeps sized to the words; no reference voice, no network |
 
-Select with `REELFORGE_VOICE` or `voice --provider`. The default is the provider the reel was last voiced with, else
-`stub`; a GPU run that started and then failed counts, even before its first take was written. The stub never replaces a
-GPU voice unless the step is forced (`voice --provider stub --force`, `continue --provider stub --force-voice`); forced
-without `--provider`, a GPU voice is redone on the GPU, and paid again, unless `REELFORGE_VOICE=stub` is set: the beeps
-then replace it (in long mode they are written over its takes).
+Select with `REELFORGE_VOICE` or `voice --provider`. The default is `stub`, except on a reel voiced on the GPU, or whose
+GPU run started and then failed, even before its first take was written: without a provider that voice is kept while it
+matches the script, and the step refuses otherwise, so nothing is paid again unasked. The stub never replaces a GPU voice,
+even named by the option or by `REELFORGE_VOICE`, unless the step is forced (`voice --provider stub --force`,
+`continue --provider stub --force-voice`).
 
 ## Reference voice
 
@@ -71,23 +71,25 @@ and a warning gives its id: stop it from the provider console.
 Takes are written to the reel's `voice/raw/` when their job is collected: a run stopped or failed before they are recorded
 finds them again instead of paying twice. Jobs are collected in the order they were sent, so a job that ends early is written
 after those before it; a process killed outright in between (SIGKILL, out of memory, power cut) loses it. A completed step
-removes the copies of the takes it used or recorded; a take that was never used stays for a later run (`--force` drops them
-all).
+removes the copies of the takes it used or recorded; a take that was never used stays for a later run, `--force` included: the
+takes a stopped `--force` run has paid for are the ones used next. Delete `voice/raw/` to drop them.
 
 ## Strategy: takes and splitting
 
 - `continuous` split (default for `gpu`): consecutive beats are grouped into blocks up to `REELFORGE_VOICE_BLOCK_MAX`
   characters (600), so the model keeps prosody across sentences. Beat boundaries inside a block are found on the transcription.
 - `beat` split (default for `stub`): one request per beat, joined by short silences.
+- A voice that is up to date keeps the split and the block size it was made with, unless the option or the variable asks for
+  others. `--force` goes back to the provider's own.
 - `--takes N` (or `REELFORGE_VOICE_TAKES`, 3 or 4 suggested on the GPU): N valid takes per block with different seeds; the best
   is kept (lowest word error rate, then highest score). `--rechoose` re-scores cached takes without any GPU call.
 - Every take is checked: silence, duration against word count, silence in the middle, faster-whisper word error rate. A
   refused take is redone with another seed, up to 4 attempts. If all fail, the least bad take is kept so that it can be
   heard, its beats are listed in `rejected_beats` (`voice/takes.json`, `status`), and `continue` stops before `align`.
-  Edit the text of these beats in `script.json`, or run `voice --takes N` to try other seeds, with N higher than in the
-  last run (`takes_requested` in `voice/takes.json`): the same N or less does nothing. Some earlier seeds may be drawn,
-  and paid, again; `--force` draws the same seeds again, and pays again. If the take sounds right all the same, run the
-  next steps one by one: `align`, `mouth`, `timeline`, `render`, `check`, `package`.
+  Edit the text of these beats in `script.json` and run `continue --provider gpu`, or run `voice --provider gpu --takes N`
+  to try other seeds, with N higher than in the last run (`takes_requested` in `voice/takes.json`): the same N or less does
+  nothing. Some earlier seeds may be drawn, and paid, again; `--force` draws the same seeds again, and pays again. If the
+  take sounds right all the same, run the next steps one by one: `align`, `mouth`, `timeline`, `render`, `check`, `package`.
 - Takes are cached under provider, model, reference fingerprint, settings and text.
 
 ## Costs
