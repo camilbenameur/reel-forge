@@ -258,6 +258,19 @@ def test_a_replaced_excerpt_is_not_called_invented(root, fake_voice, reference_v
     assert package.reference_kind() == "cloned"
 
 
+@pytest.mark.parametrize("line", ["Audio-SHA256: {upper}", "audio-sha256: {lower}  reference.wav", "Audio-SHA256: <{lower}>"])
+def test_a_hash_written_by_hand_is_not_ignored(root, reference_voice, line):
+    import hashlib
+    reference = reference_voice / "reference.wav"
+    digest = hashlib.sha256(reference.read_bytes()).hexdigest()
+    note = "INVENTED\n" + line.format(upper=digest.upper(), lower=digest) + "\n"
+    (reference_voice / "reference.source").write_text(note, encoding="utf-8-sig")
+    readable = "<" not in line
+    assert package.reference_kind() == ("invented" if readable else "unknown")
+    reference.write_bytes(b"someone's recording")
+    assert package.reference_kind() == "unknown"
+
+
 def test_design_voice_never_overwrites_a_reference_without_force(root, fake_voice):
     folder = root / "voice-reference"
     folder.mkdir()

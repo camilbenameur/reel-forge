@@ -47,11 +47,14 @@ Boxes to tick by hand by the person who publishes, after watching render.mp4. No
 
 def _source_matches(folder: Path) -> bool:
     """reference.source describes THIS reference.wav: the file is one of the candidates whose hashes `design-voice` wrote in it
-    (a note without a hash, written by hand or by an older version, is trusted)."""
+    (a note without a hash, written by hand or by an older version, is trusted; a hash line that cannot be read is not)."""
     source = folder / "reference.source"
     if not source.is_file():
         return False
-    noted = re.findall(r"^Audio-SHA256:\s*([0-9a-f]{64})\b", source.read_text(encoding="utf-8", errors="replace"), re.M)
+    note = source.read_text(encoding="utf-8-sig", errors="replace")
+    # first word of each hash line: `sha256sum` adds the file name, Windows tools print the hash in capitals
+    noted = [value.split()[0].lower() if value.split() else ""
+             for value in re.findall(r"^[ \t]*Audio-SHA256[ \t]*:(.*)$", note, re.I | re.M)]
     return not noted or hashlib.sha256((folder / "reference.wav").read_bytes()).hexdigest() in noted
 
 
