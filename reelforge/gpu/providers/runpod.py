@@ -204,13 +204,19 @@ class RunPodProvider:
 
     def _record(self, function: str, job: str, status: str, output: dict[str, Any], queue_s: float, compute_s: float,
                 start: float) -> Result:
-        """Journal a job that ended (once): the billing time RunPod reports, or the caller's estimate."""
+        """Journal a job that ended (once): the billing time RunPod reports, or the caller's estimate. If the journal fails,
+        a successful result is set aside for `call_many` to hand over before the error reaches its caller."""
         res = Result(output=output, job=job, queue_s=queue_s, compute_s=compute_s,
                      total_s=round(self._clock() - start, 3), function=function, extra={"status": status})
         if job not in self._settled:
             self._settled.add(job)
             if self._journal is not None:
-                self._journal(function, res)
+                try:
+                    self._journal(function, res)
+                except Exception:
+                    if status == "COMPLETED" and output.get("ok"):
+                        self._late[job] = res
+                    raise
         return res
 
     def _abandon(self, function: str, job: str, start: float, status: str = "CANCELLED") -> str | None:

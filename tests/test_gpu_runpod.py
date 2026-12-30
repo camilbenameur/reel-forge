@@ -393,6 +393,17 @@ def test_a_cancel_answer_that_is_not_text_does_not_stop_the_cancellations():
     assert c.cancel("voice", "job-1") is False
 
 
+def test_a_finished_result_is_handed_over_when_its_ledger_line_cannot_be_written():
+    def journal(function, res):
+        raise OSError(28, "No space left on device")
+    fake = FakeRunPod(voice_output, steps=0)                     # every job has ended at the first look
+    delivered = []
+    with pytest.raises(OSError, match="No space left"):
+        client(fake, journal=journal).call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c")],
+                                                on_result=lambda i, res: delivered.append((i, res.job)))
+    assert delivered == [(0, "job-0"), (1, "job-1"), (2, "job-2")] and fake.cancelled == []
+
+
 def test_completed_siblings_are_delivered_after_every_cancellation():
     def sometimes(f, r):
         return {"ok": False, "error": "boom"} if r["segments"][0]["text"] == "bad" else voice_output(f, r)
