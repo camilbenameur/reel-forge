@@ -22,6 +22,7 @@ import os
 import re
 import struct
 import zlib
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -152,19 +153,31 @@ def _follow_moved_shots(reel: Reel, manifest: dict[str, Any], manifest_path: Pat
     """Shot ids are positions: inserting or removing a shot renames the following ones. Their images are renamed with them
     instead of being paid again. ``wanted``: manifest entry expected for each current shot id.
 
+    Two shots may share a prompt, so a key: the old and the new list of keys are aligned as a diff does it, so the pictures
+    stay in the order of their shots when others are inserted or removed around them.
+
     Each picture is first set aside under the name of its key: after a move that stopped halfway (file held open, full
     disk, crash), the next run finds it there."""
-    orphans: dict[str, list[Path]] = {}                # key -> pictures that may move (two shots may share a prompt)
+    held = [(shot_id, entry["key"]) for shot_id, entry in sorted(manifest.items()) if reel.exists("images", f"{shot_id}.png")]
+    order = list(wanted)
+    matcher = SequenceMatcher(None, [key for _, key in held], [wanted[s]["key"] for s in order], autojunk=False)
+    blocks = matcher.get_matching_blocks()
+    source_of = {order[b + n]: held[a + n][0] for a, b, size in blocks for n in range(size)}
+    taken = set(source_of.values())
+    for shot_id in order:                              # outside the aligned runs, a picture already in place stays there
+        if shot_id not in source_of and shot_id not in taken and (shot_id, wanted[shot_id]["key"]) in held:
+            source_of[shot_id] = shot_id
+            taken.add(shot_id)
+    orphans: dict[str, list[Path]] = {}                # key -> pictures free to move
     for parked in sorted(reel.path("images").glob("*.moving")):
         orphans.setdefault(parked.name.split(".")[0], []).append(parked)
-    for shot_id, entry in manifest.items():
-        if wanted.get(shot_id, {}).get("key") != entry["key"] and reel.exists("images", f"{shot_id}.png"):
-            orphans.setdefault(entry["key"], []).append(reel.path("images", f"{shot_id}.png"))
-    moves = {}
-    for shot_id, entry in wanted.items():
-        in_place = manifest.get(shot_id, {}).get("key") == entry["key"] and reel.exists("images", f"{shot_id}.png")
-        if not in_place and orphans.get(entry["key"]):
-            moves[shot_id] = orphans[entry["key"]].pop(0)
+    for shot_id, key in held:
+        if shot_id not in taken:
+            orphans.setdefault(key, []).append(reel.path("images", f"{shot_id}.png"))
+    moves = {new: reel.path("images", f"{old}.png") for new, old in source_of.items() if new != old}
+    for shot_id in order:
+        if shot_id not in source_of and orphans.get(wanted[shot_id]["key"]):
+            moves[shot_id] = orphans[wanted[shot_id]["key"]].pop(0)
     if not moves:
         return
     parked_as = {new: source if source.suffix == ".moving"

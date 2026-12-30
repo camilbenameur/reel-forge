@@ -318,7 +318,8 @@ def test_images_follow_their_shot_when_one_is_inserted(root, monkeypatch):
     assert after["shot-002"]["key"] == before["shot-001"]["key"] and after["shot-002"]["file"] == "images/shot-002.png"
 
 
-def test_images_with_the_same_prompt_all_follow_their_shot(root, monkeypatch):
+@pytest.mark.parametrize("inserted", [1, 2])                   # with one, the old and new places of the two shots overlap
+def test_images_with_the_same_prompt_all_follow_their_shot(root, monkeypatch, inserted):
     monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "3")
     provider = f"{__name__}:PaidImages"
 
@@ -331,15 +332,34 @@ def test_images_with_the_same_prompt_all_follow_their_shot(root, monkeypatch):
     PaidImages.made.clear()
     images.run(reel, provider=provider)
     pictures = [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (1, 2, 3)]
-    new = [{"narration": f"A brand new shot goes here, the {n} one.", "image_prompt": f"A blank page, {n}"} for n in ("first", "second")]
+    new = [{"narration": f"A brand new shot goes here, the {n} one.", "image_prompt": f"A blank page, {n}"}
+           for n in ("first", "second")[:inserted]]
     reel.write(edit(script, lambda s: s["sections"][0].update(shots=new + s["sections"][0]["shots"])), "script.json")
     images.run(reel, provider=provider)
-    assert PaidImages.made[3:] == ["shot-001", "shot-002"]      # only the two new shots are paid
-    assert [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (3, 4, 5)] == pictures
-    reel.write(script, "script.json")                           # the two shots removed again: everything moves back, for free
+    assert PaidImages.made[3:] == ["shot-001", "shot-002"][:inserted]                  # only the new shots are paid
+    assert [reel.path("images", f"shot-{n + inserted:03d}.png").read_bytes() for n in (1, 2, 3)] == pictures
+    reel.write(script, "script.json")                           # the new shots removed again: everything moves back, for free
     images.run(reel, provider=provider)
-    assert len(PaidImages.made) == 5
+    assert len(PaidImages.made) == 3 + inserted
     assert [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (1, 2, 3)] == pictures
+
+
+def test_the_shot_left_of_two_with_the_same_prompt_keeps_its_own_picture(root, monkeypatch):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "3")
+    provider = f"{__name__}:PaidImages"
+
+    def same_prompt(s):                                         # the first and the last shot
+        s["sections"][1]["shots"][0]["image_prompt"] = s["sections"][0]["shots"][0]["image_prompt"]
+
+    script = edit(SMALL, same_prompt)
+    reel = tiny_reel(root, script)
+    PaidImages.made.clear()
+    images.run(reel, provider=provider)
+    pictures = [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (2, 3)]
+    reel.write(edit(script, lambda s: s["sections"][0]["shots"].pop(0)), "script.json")
+    images.run(reel, provider=provider)
+    assert len(PaidImages.made) == 3
+    assert [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (1, 2)] == pictures
 
 
 @pytest.mark.parametrize("failing", range(1, 7))                # 3 pictures set aside, then 3 put in their new place
