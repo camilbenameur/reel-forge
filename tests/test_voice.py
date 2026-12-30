@@ -78,6 +78,17 @@ def test_a_gpu_voice_is_kept_when_no_provider_is_named(made_script, reference_vo
     assert voice.run(made_script, force=True)["provider"] == "stub"
 
 
+@pytest.mark.parametrize("env, redone", [(None, "gpu"), ("stub", "stub")])
+def test_a_forced_gpu_voice_follows_reelforge_voice(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch, env,
+                                                    redone):
+    fake_whisper.texts = spoken_blocks(made_script)
+    voice.run(made_script, provider="gpu")
+    if env:
+        monkeypatch.setenv("REELFORGE_VOICE", env)
+    assert voice.run(made_script, force=True)["provider"] == redone    # `voice --force`, no --provider
+    assert len(fake_voice.jobs) == (2 if redone == "gpu" else 1)
+
+
 @pytest.mark.parametrize("split, takes", [(None, 1), ("continuous", 1), (None, 2)])
 def test_paid_blocks_survive_a_gpu_run_that_failed_halfway(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch,
                                                            split, takes):

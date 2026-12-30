@@ -13,7 +13,8 @@ The narration is made by Qwen3-TTS (Apache-2.0) running on a serverless GPU prov
 Select with `REELFORGE_VOICE` or `voice --provider`. The default is the provider the reel was last voiced with, else
 `stub`; a GPU run that started and then failed counts, even before its first take was written. The stub never replaces a
 GPU voice unless the step is forced (`voice --provider stub --force`, `continue --provider stub --force-voice`); forced
-without `--provider`, a GPU voice is redone on the GPU, and paid again.
+without `--provider`, a GPU voice is redone on the GPU, and paid again, unless `REELFORGE_VOICE=stub` is set: the beeps
+then replace it (in long mode they are written over its takes).
 
 ## Reference voice
 
