@@ -1,6 +1,7 @@
 """The ``voice`` step: synthesis, check of every take, assembly, loudness -> voice.wav + voice/takes.json.
 
-Two splits (``--split`` or REELFORGE_VOICE_SPLIT, default: the provider's own):
+Two splits (``--split`` or REELFORGE_VOICE_SPLIT, default: that of the up-to-date voice or of the stopped run made with the
+same provider settings, else the provider's own; ``--force`` goes back to the provider's):
 
 - ``continuous`` (default of the gpu provider): consecutive beats are grouped into blocks as large as possible under
   REELFORGE_VOICE_BLOCK_MAX characters (600), joined by a line break and strong punctuation, so the model places its own

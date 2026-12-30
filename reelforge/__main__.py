@@ -89,8 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
     voice_help = ("voice provider (default REELFORGE_VOICE, else stub; a voice already made by another provider is kept "
                   "or the step refuses, name stub to replace it)")
     v.add_argument("--provider", choices=config.VOICE_PROVIDERS, help=voice_help)
-    v.add_argument("--split", choices=config.VOICE_SPLITS, help="continuous blocks or one request per beat "
-                                                                "(default: the provider's own)")
+    v.add_argument("--split", choices=config.VOICE_SPLITS, help="continuous blocks or one request per beat (default: that "
+                                                                "of the up-to-date voice, else the provider's own)")
     v.add_argument("--takes", type=int, help="valid takes kept per block, the best is retained (default 1; 3 or 4 on the GPU)")
     v.add_argument("--rechoose", action="store_true", help="re-score the cached takes and reassemble, without any GPU call")
     for name, help_ in (("align", "words.json (forced alignment)"), ("mouth", "mouth.json (lip-sync keys)"),
