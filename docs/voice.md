@@ -55,7 +55,8 @@ counted).
 - `continuous` split (default for `gpu`): consecutive beats are grouped into blocks up to `REELFORGE_VOICE_BLOCK_MAX`
   characters (600), so the model keeps prosody across sentences. Beat boundaries inside a block are found on the transcription.
 - `beat` split (default for `stub`): one request per beat, joined by short silences.
-- A voice that is up to date keeps the split and the block size it was made with, unless the option or the variable asks for others.
+- A voice that is up to date keeps the split and the block size it was made with, unless the option or the variable asks for
+  others. `--force` goes back to the provider's own.
 - `--takes N` (or `REELFORGE_VOICE_TAKES`, 3 or 4 suggested on the GPU): N valid takes per block with different seeds; the best
   is kept (lowest word error rate, then highest score). `--rechoose` re-scores cached takes without any GPU call.
 - Every take is checked: silence, duration against word count, silence in the middle, faster-whisper word error rate. A refused
