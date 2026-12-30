@@ -210,8 +210,8 @@ class GPUVoice(VoiceProvider):
         return self._client
 
     def _buy(self, order: list[tuple[str, int]], batch: int | None) -> None:
-        """One ``clone`` call for these takes (text, attempt). Each one is kept as soon as its job has completed: when another
-        job of the call fails, what is already paid for is not lost."""
+        """One ``clone`` call for these takes (text, attempt). The takes of each job are kept when it is collected, in job order:
+        when another job of the call fails, what is already paid for is not lost."""
         def keep(first: int, takes: list) -> None:
             for (text, attempt), take in zip(order[first:], takes):
                 self._keep(text, attempt, take)

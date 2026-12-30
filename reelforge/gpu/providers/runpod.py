@@ -301,7 +301,8 @@ class RunPodProvider:
         """Submit every request at once (RunPod spreads them over its workers), then wait for each; order kept.
 
         If one fails, the jobs still running are cancelled (and journaled with an estimate) before the error is raised.
-        `on_result` gets each successful result as soon as it is known, and those of the jobs found completed at that point."""
+        `on_result` gets the successful results in request order (a job that ends early waits for those before it), and on
+        failure those of the jobs found completed at that point."""
         t0 = self._clock()
         jobs: list[str] = []
         try:

@@ -168,8 +168,8 @@ class VoiceClient:
               on_takes: Callable[[int, list[Take]], None] | None = None) -> list[Take]:
         """One job per batch of segments, all submitted at once (several workers in parallel); segment order kept.
 
-        `on_takes(first, takes)` gets the takes of each job as soon as it has completed (`first`: index of its first segment),
-        including when another job fails and the call raises."""
+        `on_takes(first, takes)` gets the takes of each job that completed (`first`: index of its first segment), in job order:
+        a job waits for those before it. Completed jobs are handed over even when another one fails and the call raises."""
         if not segments:
             return []
         ref = {"audio_b64": base64.b64encode(reference.audio).decode("ascii"), "text": reference.text}
