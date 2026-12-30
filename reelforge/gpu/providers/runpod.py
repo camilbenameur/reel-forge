@@ -260,6 +260,8 @@ class RunPodProvider:
                     break
                 if self._clock() - start > timeout_s:
                     ended = self._abandon(function, job, start, "TIMED_OUT")
+                    if job in self._late:          # it has ended well: paid for, hand it over
+                        return self._late.pop(job)
                     outcome = {"CANCEL_FAILED": "it could not be cancelled and may still be billing",
                                "COMPLETED": "it completed in the meantime"}.get(ended, "cancelled")
                     raise GPUError(f"{function}: job {job} not finished after {timeout_s:.0f} s (last state {status}); "
@@ -269,6 +271,8 @@ class RunPodProvider:
         except GPUError as exc:
             if exc.job is None:                    # the polling itself failed: the job may still be running
                 self._abandon(function, job, start)
+                if job in self._late:
+                    return self._late.pop(job)
             raise
         except BaseException:                      # Ctrl-C and the like
             self._abandon(function, job, start)

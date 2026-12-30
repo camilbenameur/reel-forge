@@ -404,6 +404,31 @@ def test_a_finished_result_is_handed_over_when_its_ledger_line_cannot_be_written
     assert delivered == [(0, "job-0"), (1, "job-1"), (2, "job-2")] and fake.cancelled == []
 
 
+def _done_at_the_last_look(fake, c):
+    """The jobs of `fake` stay unfinished for the polls and have ended when they are looked at before being cancelled."""
+    def opener(req, timeout=None):
+        if timeout == 15.0 and "/status/" in req.full_url:
+            for job in fake.jobs.values():
+                job["n"] = 10_000
+        return fake(req, timeout)
+    c._open = opener
+
+
+def test_a_result_found_at_the_last_look_is_returned_by_call(tmp_path):
+    fake = FakeRunPod(voice_output, steps=1000)
+    c = client(fake)
+    _done_at_the_last_look(fake, c)
+    assert len(gv.VoiceClient(c).design("d", "some text", seeds=[1, 2, 3], timeout_s=30)) == 3
+    assert fake.cancelled == []
+
+    fake = FakeRunPod(voice_output, steps=1000)                  # same when it is the polling that fails
+    c = client(fake)
+    job = c.submit("voice", {"segments": [{"text": "a"}]})
+    _done_at_the_last_look(fake, c)
+    fake.http_failures = rp_mod.POLL_ATTEMPTS
+    assert c.wait("voice", job).job == job and fake.cancelled == []
+
+
 def test_completed_siblings_are_delivered_after_every_cancellation():
     def sometimes(f, r):
         return {"ok": False, "error": "boom"} if r["segments"][0]["text"] == "bad" else voice_output(f, r)
