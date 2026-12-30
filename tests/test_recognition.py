@@ -1,3 +1,5 @@
+import pytest
+
 from reelforge import recognition as r
 from reelforge.recognition import Word
 
@@ -18,6 +20,16 @@ def test_number_cut_by_the_recognizer_is_put_back_together():
     assert r.recognized_tokens(["3", ".5"], "en") == ["three", "point", "five"]
     assert r.recognized_tokens(["$1", ",200"], "en") == ["one", "thousand", "two", "hundred", "dollars"]
     assert r.recognized_tokens(["in", "2024", ",", "five"], "en") == r.tokens("in 2024, five", "en")
+
+
+@pytest.mark.parametrize("language", ["en", "fr"])
+def test_a_list_written_tight_is_not_glued_into_one_number(language):
+    assert r.recognized_tokens(["1", ",2", ",3"], language) == r.tokens("1, 2, 3", language)
+
+
+def test_a_comma_before_other_than_three_digits_is_not_a_thousands_separator():
+    assert r.recognized_tokens(["in", "2", ",2024"], "en") == r.tokens("in 2, 2024", "en")
+    assert r.recognized_tokens(["1", ",000", ",000"], "en") == r.tokens("1,000,000", "en")
 
 
 def test_match_recognized_and_fallback():
