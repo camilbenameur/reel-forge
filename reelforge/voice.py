@@ -359,7 +359,12 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         except config.ConfigError as exc:
             raise ReelError(f"voice: {exc}") from exc
 
-    mode, block_max = layout(prov.default_split)
+    # a run that stopped after it had started to replace takes is resumed with its own layout: those takes are paid for
+    stopped = reel.state.get("voice_unfinished") or {}
+    if force or stopped.get("fingerprint") != fingerprint:
+        stopped = {}
+    mode, block_max = layout(stopped.get("split") or prov.default_split,
+                             stopped.get("block_max") or config.DEFAULT_VOICE_BLOCK_MAX)
     if not force and not rechoose and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
         previous = reel.read("voice", "takes.json")
         # nothing asked (`continue` has no --split): the voice keeps the layout it was made with instead of being paid again
@@ -387,6 +392,11 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
             pause = PAUSE_BEATS_S
         probed = False                  # the probe happens before the first real take only: reassembly from cache needs no GPU
 
+        def unfinished() -> None:
+            """Call before a take or voice.wav changes: until the step ends the voice is stale, and this layout is resumed."""
+            reel.invalidate(output)
+            reel.update_state(voice_unfinished={"fingerprint": fingerprint, "split": mode, "block_max": block_max})
+
         def probe() -> None:
             nonlocal probed
             if prov.probe_before_take and not probed:
@@ -409,13 +419,13 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
                          "file": reel.path("voice", f"block-{j:02d}.wav" if mode == "continuous" else f"beat-{group[0]:02d}.wav"),
                          "key": f"{fingerprint}|{spoken}"})
         # all takes leave together (one GPU call: a batch is much faster than takes one by one)
-        reel.invalidate(output)
         if force:
             prov.discard_pending()
         requests = _requests_to_prefetch(plan, {} if force else cache, reel, multi, n_takes, rechoose)
         if requests:
             probe()
             prov.prefetch(requests)
+            unfinished()                        # not before: a run that wrote and paid nothing leaves the voice as it was
         from .align import beat_boundaries
         beat_entries, blocks, pieces, t = [], [], [], 0.0
         for b in plan:
@@ -470,6 +480,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
             log.info("silences shortened: %d cut(s), %.2f s removed", len(cuts), sum(r for _, r in cuts))
         raw = reel.path("voice", "voice-raw.wav")
         audio.write(raw, signal, SAMPLE_RATE)
+        unfinished()
         media.normalize_loudness(raw, output, lufs=LUFS)
         final_duration = audio.duration(*audio.read(output))
     except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded) as exc:
@@ -484,5 +495,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     reel.write(report, "voice", "takes.json")
     reel.mark(output, reel.path("script.json"))
     prov.discard_pending()
-    reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_beats": report["rejected_beats"]})
+    reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_beats": report["rejected_beats"]},
+                      voice_unfinished=None)
     return report

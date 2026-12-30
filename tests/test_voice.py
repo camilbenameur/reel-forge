@@ -118,6 +118,48 @@ def test_forced_rechoose_keeps_the_paid_takes(made_script, reference_voice, fake
     assert list(made_script.read("voice", "cache.json")) == list(cached) and len(fake_voice.jobs) == jobs
 
 
+def fail_on(monkeypatch, call):
+    """Make the ``call``-th checked synthesis fail, after the takes have been asked for."""
+    seen, original = [], voice._attempt
+
+    def failing(*args):
+        seen.append(args)
+        if len(seen) == call:
+            raise providers.ProviderError("network down")
+        return original(*args)
+
+    monkeypatch.setattr(voice, "_attempt", failing)
+
+
+def test_run_that_wrote_nothing_keeps_the_paid_voice(made_script, reference_voice, fake_voice, monkeypatch):
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    voice.run(made_script, provider="gpu", split="beat")
+    stamp, jobs = made_script.path("voice.wav").stat().st_mtime_ns, len(fake_voice.jobs)
+    with pytest.raises(ReelError, match="rechoose"):
+        voice.run(made_script, provider="gpu", rechoose=True)
+
+    def no_key(self):
+        raise providers.ProviderError("no key")
+
+    with monkeypatch.context() as m:
+        m.setattr(providers.GPUVoice, "probe", no_key)
+        with pytest.raises(ReelError, match="no key"):
+            voice.run(made_script, provider="gpu", split="continuous", takes=2)
+    assert voice.run(made_script)["split"] == "beat"
+    assert voice.run(made_script, provider="gpu")["split"] == "beat"
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp and len(fake_voice.jobs) == jobs
+
+
+def test_stopped_run_is_resumed_with_its_split(made_script, reference_voice, fake_voice, monkeypatch):
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    with monkeypatch.context() as m:
+        fail_on(m, 2)
+        with pytest.raises(ReelError, match="network down"):
+            voice.run(made_script, provider="gpu", split="beat")
+    assert voice.run(made_script, provider="gpu")["split"] == "beat"
+    assert len(fake_voice.jobs) == 1                            # the takes paid by the stopped run
+
+
 def test_failed_force_keeps_the_takes_not_redone_yet(made_script, monkeypatch):
     voice.run(made_script)
     calls, original = [], providers.Stub.synthesize

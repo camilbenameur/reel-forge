@@ -290,6 +290,21 @@ def test_long_voice_without_provider_keeps_the_gpu_voice(root, reference_voice, 
     assert reel.path("voice.wav").read_bytes() == paid
 
 
+def test_long_voice_run_that_wrote_nothing_keeps_the_paid_voice(root, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    reel = tiny_reel(root)
+    fake_whisper.texts = [lf_voice.spoken(sh["narration"], "en") for sh in lf_script.shots(SMALL)]
+    lf_voice.run(reel, provider="gpu")
+
+    def no_key(self):
+        raise providers.ProviderError("no key")
+
+    with monkeypatch.context() as m:
+        m.setattr(providers.GPUVoice, "probe", no_key)
+        with pytest.raises(ReelError, match="no key"):
+            lf_voice.run(reel, provider="gpu", force=True)
+    assert lf_voice.run(reel)["provider"] == "gpu" and len(fake_voice.jobs) == 1
+
+
 def test_forced_take_cut_off_while_written_is_not_reused(root, monkeypatch):
     reel = tiny_reel(root)
     whole = lf_voice.run(reel)["shots"][0]["speech"]

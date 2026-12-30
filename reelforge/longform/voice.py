@@ -68,7 +68,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
             return previous
     script = script_mod.load_validated(reel)
     flat = script_mod.shots(script)
-    reel.invalidate(output)
     if force:
         prov.discard_pending()
     try:
@@ -86,6 +85,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
                 log.info("voice: %s", prov.probe())
         for i in range(0, len(missing), PREFETCH_GROUP):
             prov.prefetch([(p["text"], 0) for p in missing[i:i + PREFETCH_GROUP]])
+            reel.invalidate(output)          # not before: a run that wrote and paid nothing leaves the voice as it was
             for p in missing[i:i + PREFETCH_GROUP]:
                 x, sr, info, _ = short_voice._take(prov, p["text"], language)
                 name = _take_name(p["key"])
@@ -107,6 +107,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
             t += speech + pause
         raw = reel.path("voice", "voice-raw.wav")
         audio.write(raw, np.concatenate(pieces), SAMPLE_RATE)
+        reel.invalidate(output)
         media.normalize_loudness(raw, output, lufs=LUFS)
         final = audio.duration(*audio.read(output))
     except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded) as exc:
