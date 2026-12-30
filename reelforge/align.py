@@ -185,7 +185,9 @@ def run(reel: Reel, force: bool = False) -> dict:
     total = audio.duration(x, sr)
     windows = beat_windows(takes, total)
     if len(takes["beats"]) != len(script["beats"]):
-        raise ReelError("voice/takes.json does not match script.json (different number of beats): run `voice --force`")
+        made = (reel.state.get("voice") or {}).get("provider") or takes.get("provider", "stub")
+        raise ReelError("voice/takes.json does not match script.json (different number of beats): run "
+                        f"`voice --provider {made}` again")
     stub = takes.get("provider") == "stub" or os.environ.get("REELFORGE_ALIGN") == "stub"
     recognized = [] if stub else _transcription(reel, language)
     words_out, script_tokens = [], []

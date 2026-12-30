@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from reelforge import align, check, config, design_voice, media, mouth, package, render, timeline, voice
+from reelforge import align, check, config, design_voice, media, mouth, package, providers, render, timeline, voice
 from reelforge import __main__ as cli
 from reelforge.recognition import Word
 from reelforge.reel import ReelError
@@ -506,3 +506,21 @@ def test_provenance_files_without_an_excerpt_claim_nothing(root):
     folder.mkdir(exist_ok=True)
     (folder / "reference.source").write_text("INVENTED VOICE\n")
     assert package.reference_kind() == "unknown"
+
+
+@pytest.mark.parametrize("provider", ["stub", "gpu"])
+def test_align_advises_a_voice_command_that_keeps_the_provider(made_script, reference_voice, fake_voice, monkeypatch, provider):
+    monkeypatch.delenv("REELFORGE_VOICE", raising=False)
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    monkeypatch.setenv("REELFORGE_ALIGN", "stub")
+    voice.run(made_script, provider=provider)
+    jobs = len(fake_voice.jobs)
+    script = made_script.read("script.json")
+    merged = script["beats"].pop(-2)                            # two beats made into one: same words, one beat less
+    script["beats"][-2]["text"] += " " + merged["text"]
+    made_script.write(script, "script.json")                    # edited after the voice was made
+    with pytest.raises(ReelError, match=f"run `voice --provider {provider}` again"):
+        align.run(made_script)
+    assert len(fake_voice.jobs) == jobs
+    voice.run(made_script, provider=provider)                   # the advised command is accepted
+    assert len(align.run(made_script)["beats"]) == len(script["beats"])

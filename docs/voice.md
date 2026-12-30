@@ -49,7 +49,7 @@ another one, copy it over `voice-reference/reference.wav` (the text is the same)
 
 - `voice`: cloning. Takes several texts and several takes of the same text in one request and generates them in passes of
   `batch` segments (`REELFORGE_VOICE_BATCH`; unset, the number of takes per text, so one by one by default; changing it
-  does not redo takes already made, `voice --force` does). The token cap is
+  does not redo takes already made, `voice --provider gpu --force` does). The token cap is
   proportional to the text length; a take that hits the cap without an end token is flagged `cap_reached` and refused by the
   pipeline. The response is capped at about 9 MB (audio of capped takes is dropped first).
 - `voice_design`: invents a voice from a text description (Qwen3-TTS VoiceDesign), one candidate per seed, with the same token
