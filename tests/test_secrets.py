@@ -1,4 +1,7 @@
+import http.client
 import os
+
+import pytest
 
 from reelforge import secrets
 
@@ -67,4 +70,20 @@ def test_mask_and_redact_never_leak():
     env = {"EXAMPLE_SERVICE_API_KEY": key, "REELFORGE_ANTHROPIC_API_KEY": "sk-ant-zzzzzzzzzzzz", "MODE": "plain-value-visible"}
     out = secrets.redact(f"HTTP error with {key} and sk-ant-zzzzzzzzzzzz and plain-value-visible", env)
     assert key not in out and "sk-ant-zzzzzzzzzzzz" not in out and "plain-value-visible" in out
+    escaped = secrets.redact(f"Invalid header value {(key + chr(13)).encode()!r}", {"EXAMPLE_SERVICE_API_KEY": key + "\r"})
+    assert key not in escaped and "rpa_" in escaped
     assert secrets.is_sensitive("EXAMPLE_SERVICE_API_KEY") and not secrets.is_sensitive("REELFORGE_LLM")
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r"])
+@pytest.mark.parametrize("first", ["rpa_SUPERSECRETVALUE1234567890", "rpa_SUPERSECR\u00c9TVALUE1234567890"])     # é: shown as bytes
+def test_redact_a_key_that_holds_a_line_break(first, line_break):
+    second = "SECONDSECRETLINE"
+    key = first + line_break + second
+    connection = http.client.HTTPSConnection("example.invalid")
+    connection.putrequest("GET", "/")                                     # buffered: nothing is sent, no connection is opened
+    with pytest.raises(ValueError) as e:
+        connection.putheader("Authorization", f"Bearer {key}")
+    assert second in str(e.value)                                         # the library shows the key, line break escaped
+    out = secrets.redact(f"unreachable: {e.value}", {"EXAMPLE_SERVICE_API_KEY": key})
+    assert first not in out and second not in out and "rpa_" in out

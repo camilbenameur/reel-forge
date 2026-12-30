@@ -100,13 +100,34 @@ def test_number_reveal_celebrates_on_the_reveal_cue_not_on_the_teaser():
     assert opening["pose"] == "thinking" and opening["t"] >= words[2]["start"] - 0.1
 
 
+@pytest.mark.parametrize("text", ["Open the folder, then drop your files in it.",
+                                  "Now you can open the folder, then drop your files in it."])
+def test_scene_starts_no_later_than_a_cue_spoken_before_enter(text):
+    script = {"beats": [
+        {"section": "a", "scene": {"type": "stop-stamp", "props": {}, "cues": {}}, "pose": "neutral", "expression": "smile"},
+        {"section": "b", "scene": {"type": "folder", "props": {}, "cues": {"open": "open", "enter": "drop"}},
+         "pose": "point-scene", "expression": "smile"}]}
+    words = _timed([(0, "Hello there."), (1, text)])
+    tl = timeline.build("t", script, {"duration": words[-1]["end"] + 0.3, "beats": [
+        {"start": 0.0, "end": words[1]["end"]}, {"start": words[2]["start"], "end": words[-1]["end"] + 0.3}],
+        "words": words}, {"keys": [{"t": 0.0, "shape": "X"}]}, None)
+    assert timeline.validate(tl) == []
+    scene = tl["scenes"][1]
+    assert scene["cues"]["open"] < scene["cues"]["enter"]
+    # 2 frames before the first cue, but never before the beat
+    assert scene["start"] == pytest.approx(max(words[2]["start"], scene["cues"]["open"] - timeline.ENTER_LEAD_S), abs=1e-3)
+
+
 def test_reel_ends_half_a_second_after_the_last_word():
     script = {"beats": [{"section": "a", "scene": {"type": "stop-stamp", "props": {}, "cues": {}}, "pose": "neutral",
                          "expression": "smile"}]}
     words = _timed([(0, "One two three four.")])
     tl = timeline.build("t", script, {"duration": words[-1]["end"] + 0.9, "beats": [{"start": 0.0, "end": words[-1]["end"] + 0.9}],
-                                      "words": words}, {"keys": [{"t": 0.0, "shape": "X"}]}, None)
+                                      "words": words},
+                        {"keys": [{"t": 0.0, "shape": "X"}, {"t": words[-1]["end"] + 0.7, "shape": "B"}]}, None)
     assert abs(tl["durationInFrames"] / 30 - (words[-1]["end"] + timeline.TAIL_S)) < 1 / 30 + 1e-6
+    # the voice file is longer than the reel: what goes past the end is cut, the timeline is not refused
+    assert timeline.validate(tl) == []
 
 
 # --- fix_av ------------------------------------------------------------------------------------------------------------------
@@ -125,13 +146,29 @@ def _voice(path, seconds=6.0, rate=16000):
         w.writeframes((x * 32767).astype("<i2").tobytes())
 
 
-@needs_ffmpeg
-def test_fix_av_removes_a_delay_and_tags_bt709(tmp_path):
-    wav, bad, = tmp_path / "voice.wav", tmp_path / "late.mp4"
+def _late_render(tmp_path):
+    wav, bad = tmp_path / "voice.wav", tmp_path / "late.mp4"
     _voice(wav)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=64x64:r=30:d=6", "-i", str(wav),
                     "-af", "adelay=60:all=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(bad)],
                    check=True)
+    return wav, bad
+
+
+@needs_ffmpeg
+def test_fix_av_uses_the_binaries_of_the_environment_variables(tmp_path, monkeypatch):
+    wav, bad = _late_render(tmp_path)
+    monkeypatch.setenv("REELFORGE_FFMPEG", shutil.which("ffmpeg"))
+    monkeypatch.setenv("REELFORGE_FFPROBE", shutil.which("ffprobe"))
+    monkeypatch.setenv("PATH", str(tmp_path))                                 # no ffmpeg there
+    info = render.fix_av(bad, wav)
+    assert info["fixed"] and abs(info["lag_after"]) < 0.015
+    assert render.video_color_tags(bad)["color_primaries"] == "bt709"
+
+
+@needs_ffmpeg
+def test_fix_av_removes_a_delay_and_tags_bt709(tmp_path):
+    wav, bad = _late_render(tmp_path)
     assert 0.04 < render.measure_lag(bad, wav) < 0.08
     info = render.fix_av(bad, wav)
     assert info["fixed"] and abs(info["lag_after"]) < 0.015

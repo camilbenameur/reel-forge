@@ -11,13 +11,13 @@ Environment variables (all optional):
     REELFORGE_EFFORT               optional effort level passed to the model
     REELFORGE_CLAUDE_TIMEOUT       seconds allowed to one ``claude -p`` call (default 900)
     CLAUDE_BIN                     path of the ``claude`` binary (``claude-code`` mode)
-    REELFORGE_VOICE                gpu | stub (default stub)
+    REELFORGE_VOICE                gpu | stub (default stub; a reel voiced on the GPU is kept, or the voice step refuses)
     REELFORGE_GPU_DAILY_CAP        daily GPU spending cap in USD (default 3), see ``costs``
     REELFORGE_GPU_PROVIDER         serverless GPU provider (default: bundled adapter; credentials: README, section Providers)
     REELFORGE_VOICE_SPLIT          continuous | beat (default: the provider's own: continuous for gpu, beat for stub)
     REELFORGE_VOICE_BLOCK_MAX      characters per voice block in continuous mode (default 600)
     REELFORGE_VOICE_TAKES          valid takes kept per block, best one retained (default 1; 3 or 4 on the GPU)
-    REELFORGE_VOICE_BATCH          takes generated in the same pass on the card (default 6)
+    REELFORGE_VOICE_BATCH          takes generated in the same pass on the card (unset: as many as takes per text)
     REELFORGE_VOICE_TEMPERATURE / REELFORGE_VOICE_TOP_P    sampling settings of the cloned voice (default: the model's)
     REELFORGE_WHISPER_MODEL        faster-whisper model used for alignment (default small)
     REELFORGE_RENDER_CONCURRENCY   browser tabs used by the render (default 2)
@@ -177,10 +177,16 @@ def voice_split(value: str | None = None, default: str = "beat") -> str:
     return name
 
 
-def voice_block_max() -> int:
+def voice_split_variable() -> str | None:
+    """REELFORGE_VOICE_SPLIT as it is set, normalised; None when it is empty."""
+    return (os.environ.get("REELFORGE_VOICE_SPLIT") or "").strip().lower() or None
+
+
+def voice_block_max(default: int | None = DEFAULT_VOICE_BLOCK_MAX) -> int | None:
+    """Characters per block in continuous split: REELFORGE_VOICE_BLOCK_MAX, else ``default``."""
     raw = (os.environ.get("REELFORGE_VOICE_BLOCK_MAX") or "").strip()
     if not raw:
-        return DEFAULT_VOICE_BLOCK_MAX
+        return default
     try:
         n = int(raw)
     except ValueError:

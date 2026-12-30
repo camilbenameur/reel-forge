@@ -17,11 +17,11 @@ import io
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .. import costs
 from . import registry
-from .base import GPUError, GPUProvider, Result
+from .base import GPUError, GPUProvider, Result, planned_takes
 
 MAX_BATCH_SEGMENTS = 12             # segments per job: ~12 x 15 s of FLAC audio fits well under the response limit
 MAX_BATCH_CHARS = 2000              # ALL segments counted: ~140 s of speech per job (~6 MB of base64 FLAC), under the provider's
@@ -164,22 +164,38 @@ class VoiceClient:
         self.check_budget = check_budget
 
     def clone(self, segments: list[Segment], reference: Reference, language: str = "en", batch: int | None = None, *,
-              format_: str = "flac", max_tokens: int | None = None, timeout_s: float = 1800.0) -> list[Take]:
-        """One job per batch of segments, all submitted at once (several workers in parallel); segment order kept."""
+              format_: str = "flac", max_tokens: int | None = None, timeout_s: float = 1800.0,
+              on_takes: Callable[[int, list[Take]], None] | None = None) -> list[Take]:
+        """One job per batch of segments, all submitted at once (several workers in parallel); segment order kept.
+
+        `on_takes(first, takes)` gets the takes of each job that completed (`first`: index of its first segment), in job order:
+        a job waits for those before it. Completed jobs are handed over even when another one fails and the call raises."""
         if not segments:
             return []
         ref = {"audio_b64": base64.b64encode(reference.audio).decode("ascii"), "text": reference.text}
-        batch_size = int(batch or os.environ.get("REELFORGE_VOICE_BATCH") or DEFAULT_BATCH)
+        wanted = batch or os.environ.get("REELFORGE_VOICE_BATCH") or DEFAULT_BATCH
+        try:
+            batch_size = int(wanted)
+        except ValueError:
+            raise GPUError(f"REELFORGE_VOICE_BATCH must be an integer, not {wanted!r}", fixable=True) from None
         requests = []
-        for group in split_jobs(segments):
+        groups = split_jobs(segments)
+        for group in groups:
             d: dict[str, Any] = {"reference": ref, "language": language, "format": format_, "batch": batch_size,
                                  "segments": [s.request() for s in group]}
             if max_tokens:
                 d["max_new_tokens"] = int(max_tokens)
             requests.append(d)
         if self.check_budget:           # before any job is sent: the whole call must fit under the daily cap
-            costs.check_gpu_budget(self.client.plan_estimate(len(requests), len(segments)))
-        results = self.client.call_many(self.function, requests, timeout_s=timeout_s)
+            planned = sum(planned_takes([s.text for s in g]) for g in groups)        # job by job, as written at submission
+            costs.check_gpu_budget(self.client.plan_estimate(len(requests), planned))
+
+        def deliver(n: int, res: Result) -> None:
+            done = _takes(res, "segments")
+            if len(done) == len(groups[n]):                    # else nothing tells which segment is missing
+                on_takes(sum(len(g) for g in groups[:n]), done)
+
+        results = self.client.call_many(self.function, requests, timeout_s=timeout_s, on_result=deliver if on_takes else None)
         takes: list[Take] = []
         for res in results:
             takes.extend(_takes(res, "segments"))
@@ -188,11 +204,11 @@ class VoiceClient:
         return takes
 
     def design(self, description: str, text: str, language: str = "en", seeds: list[int] | None = None, *,
-               format_: str = "wav", timeout_s: float = 1800.0) -> list[Take]:
+               format_: str = "flac", timeout_s: float = 1800.0) -> list[Take]:
         """One invented-voice candidate per seed (at most 8 per call)."""
         picked = list(seeds or [0])[:MAX_DESIGN_SEEDS]
         if self.check_budget:
-            costs.check_gpu_budget(self.client.plan_estimate(1, len(picked)))
+            costs.check_gpu_budget(self.client.plan_estimate(1, planned_takes([text] * len(picked))))
         res = self.client.call(self.design_function,
                                {"description": description, "text": text, "language": language,
                                 "seeds": picked, "format": format_}, timeout_s=timeout_s)

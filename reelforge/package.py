@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 
 from . import config, media
+from .design_voice import describes_reference
 from .reel import Reel, ReelError, write_text_atomic
 from .script import load
 
@@ -44,16 +45,18 @@ Boxes to tick by hand by the person who publishes, after watching render.mp4. No
 
 def reference_kind() -> str:
     """Nature of the reference voice, from the files next to reference.wav:
-    "invented" (reference.source: a voice created by AI), "cloned" (reference.consent: the publisher recorded the consent of
-    the person) or "unknown" (no excerpt, or an excerpt with no provenance file: nothing is claimed about it)."""
+    "invented" (reference.source describes this excerpt: a voice created by AI), "cloned" (reference.consent: the publisher
+    recorded the consent of the person) or "unknown" (no excerpt, or an excerpt with no provenance file: nothing is claimed
+    about it). A reference.source without a SHA-256 is trusted alone; next to a reference.consent the two contradict each
+    other: "unknown". A SHA-256 line that cannot be read is "unknown" too."""
     folder = config.paths().voice_reference
     if not (folder / "reference.wav").is_file():
         return "unknown"
-    if (folder / "reference.source").is_file():
+    consent = (folder / "reference.consent").is_file()
+    described = describes_reference(folder)
+    if described == "yes" or (described == "unsigned" and not consent):
         return "invented"
-    if (folder / "reference.consent").is_file():
-        return "cloned"
-    return "unknown"
+    return "cloned" if consent and described == "no" else "unknown"
 
 
 def disclosure(language: str = "en", kind: str | None = None) -> str:
@@ -87,6 +90,7 @@ def run(reel: Reel, force: bool = False) -> dict:
     warnings = []
     if video.exists():
         if not reel.is_fresh(cover, video) or force:
+            reel.invalidate(cover)
             try:
                 media.run([media.find_binary("ffmpeg"), "-y", "-v", "error", "-ss", f"{COVER_AT_S}", "-i", str(video),
                            "-frames:v", "1", "-q:v", "2", str(cover)])

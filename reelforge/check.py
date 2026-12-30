@@ -163,6 +163,10 @@ def run(reel: Reel, force: bool = False, review: bool = False, frozen_threshold:
     res = Result()
     info = probe(video)
     check_technical(info, res)
+    rejected = reel.read("voice", "takes.json").get("rejected_beats") if reel.exists("voice", "takes.json") else None
+    if rejected:
+        res.warnings.append("voice: no take passed the checks (" + ", ".join(f"beats/{i}" for i in rejected)
+                            + "): the least bad one was kept, listen to it")
     try:
         loud = media.measure_loudness(video)
     except media.MediaError:
@@ -187,12 +191,12 @@ def run(reel: Reel, force: bool = False, review: bool = False, frozen_threshold:
         try:
             review_result = visual_review(reel, sheet)
             for p in review_result.get("problems", []):
-                msg = f"visual review (~{p.get('second', '?')} s): {p.get('description', '')}"
-                (res.errors if p.get("severity") == "blocking" else res.warnings).append(msg)
+                severity = f", {p['severity']}" if p.get("severity") else ""
+                res.warnings.append(f"visual review (~{p.get('second', '?')} s{severity}): {p.get('description', '')}")
         except LLMError as exc:
             res.warnings.append(f"visual review unavailable: {exc}")
-    write_report(reel, res, review_result)
     write_json(reel.path("qa", "result.json"), {"errors": res.errors, "warnings": res.warnings, "measures": res.measures})
+    write_report(reel, res, review_result)               # last: a first report.md is taken for a finished step
     reel.mark(report_md, video)
     reel.update_state(check={"ok": not res.errors, "errors": len(res.errors), "warnings": len(res.warnings)})
     return res

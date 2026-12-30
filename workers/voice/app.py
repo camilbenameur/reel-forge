@@ -22,7 +22,7 @@ from typing import Any
 
 import runpod
 
-VERSION = "2026-11-18.3"
+VERSION = "2026-12-29.1"
 
 app = runpod.App("reelforge-voice")
 
@@ -258,9 +258,11 @@ def voice(request: dict) -> dict:
                 raise RequestError(f"reference excerpt of {ref_duration:.1f} s: {REF_MIN_S:g} to {REF_MAX_S:g} s expected")
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
                 path = f.name
-            sf.write(path, _mono(wave), sr, subtype="PCM_16")
-            prompts[ref_key] = model.create_voice_clone_prompt(ref_audio=path, ref_text=ref_text, x_vector_only_mode=False)
-            os.unlink(path)
+            try:
+                sf.write(path, _mono(wave), sr, subtype="PCM_16")
+                prompts[ref_key] = model.create_voice_clone_prompt(ref_audio=path, ref_text=ref_text, x_vector_only_mode=False)
+            finally:
+                os.unlink(path)         # the excerpt never stays on the worker, even after a failure
         prompt = prompts[ref_key]
 
         outputs: list[dict[str, Any] | None] = [None] * len(segments)
@@ -297,7 +299,8 @@ def voice_design(request: dict) -> dict:
 
     request  = {"description": str, "text": str (read by the voice, becomes the transcript of the reference),
                 "language": "en", "seeds": [int, ...] (at most 8), "format": "flac" | "wav"}
-    response = {"ok": true, "candidates": [{"seed", "audio_b64", "sample_rate", "duration_s", "compute_s"}], ...}
+    response = {"ok": true, "candidates": [{"seed", "audio_b64", "sample_rate", "duration_s", "compute_s", "token_cap",
+                "cap_reached", "audio_dropped"}], ...}
     """
     try:
         t0 = time.monotonic()
@@ -309,14 +312,18 @@ def voice_design(request: dict) -> dict:
         language = _language(request.get("language"))
         format_ = "wav" if request.get("format") == "wav" else "flac"
         model = _qwen("design", QWEN_DESIGN)
+        tokens = token_cap(text)
         candidates = []
         for seed in seeds:
             _seed(seed)
             t = time.monotonic()
-            waves, rate = model.generate_voice_design(text=text, language=language, instruct=description)
+            waves, rate = model.generate_voice_design(text=text, language=language, instruct=description, max_new_tokens=tokens)
             mono = _mono(waves[0])
+            duration = mono.size / int(rate)
             candidates.append({"seed": seed, "audio_b64": _encode(mono, int(rate), format_), "sample_rate": int(rate),
-                               "duration_s": round(mono.size / int(rate), 3), "compute_s": round(time.monotonic() - t, 3)})
+                               "duration_s": round(duration, 3), "compute_s": round(time.monotonic() - t, 3), "token_cap": tokens,
+                               "cap_reached": duration >= tokens / TOKENS_PER_S - 0.6, "audio_dropped": False})
+        _lighten(candidates)
         return {"ok": True, "candidates": candidates, "model": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
                 "language": language, "format": format_, "version": VERSION, "load_s": _STATE.get("design_s"),
                 "compute_s": round(time.monotonic() - t0, 3), **_hardware()}

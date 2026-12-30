@@ -41,6 +41,30 @@ def normalize(word: str) -> str:
     return re.sub(r"[^a-z0-9]", "", t)
 
 
+def sub_outside_names(pattern: str, repl: Callable[[re.Match], str], text: str) -> str:
+    """``re.sub`` that leaves alone the words mixing digits and letters ("n8n", "MP3", "v2.0"): they are read as written."""
+    def word(m: re.Match) -> str:
+        return m.group(0) if re.search(r"[^\W\d_]", m.group(0)) else re.sub(pattern, repl, m.group(0))
+
+    return re.sub(r"\w+(?:[.,](?=\d)\w+)*", word, text)
+
+
+# A name made of a word and a number ("RTX4090", "v2.0", "3D"), with its plural "s"; "n8n" matches neither way.
+_NAME_AND_NUMBER = re.compile(r"\b(?:([^\W\d_]+)(\d+(?:[.,]\d+)*)(s?)|(\d+(?:[.,]\d+)*)([^\W\d_]+))\b")
+
+
+def split_names(text: str, numbers_to_words: Callable[[str], str]) -> str:
+    """For comparison only: the number of a name is read in words, because a recognizer may write it apart. "RTX4090"
+    then gives the same tokens as "RTX 4090"."""
+    def split(m: re.Match) -> str:
+        if m.group(1):
+            return f"{m.group(1)} {numbers_to_words(m.group(2))}{m.group(3)}"
+        gap = "" if m.group(5) == "s" else " "                  # "90s" is one plural word
+        return f"{numbers_to_words(m.group(4))}{gap}{m.group(5)}"
+
+    return _NAME_AND_NUMBER.sub(split, text)
+
+
 # --- script mark-up -----------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)

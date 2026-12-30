@@ -17,6 +17,9 @@ fixture script, placeholder pictures and beeps: that is the way to try it. Each 
 `long images`, `long timeline`, `long render`, `long check`, `long package`) and is idempotent (`--force` redoes it).
 `--size 640x360` makes a small preview; `--language fr` writes in French.
 
+Asked again for the same reel (same day, same slug), `long all` keeps its length and language unless `--minutes` or `--language`
+says otherwise. Another length or language rewrites `script.json`, your edits included.
+
 ## Pipeline
 
 | Step | Reads | Writes |
@@ -24,7 +27,7 @@ fixture script, placeholder pictures and beeps: that is the way to try it. Each 
 | `new` | topic, minutes | `brief.md` (add facts and sources here), `state.json` (`mode: long-form`) |
 | `script` | brief | `script.json`: sections of shots (narration + image prompt), sources, title, description, tags |
 | `voice` | script | `voice/shots/*.wav` (one checked take per shot, cached), `voice.wav`, `voice/takes.json` |
-| `images` | script | `images/shot-NNN.png`, `images/manifest.json` |
+| `images` | script | `images/*.png` (named by content key; `shot-NNN.png` for `files`), `images/manifest.json` |
 | `timeline` | script, takes, manifest | `timeline.json` ([contract](timeline-contract.md#long-form-timeline)) |
 | `render` | timeline, voice | `render.mp4`, `subtitles.srt`, cached `segments/` |
 | `check` | render, timeline | `qa/report.md`, `qa/contact-sheet.jpg` |
@@ -39,7 +42,9 @@ chapter in the description.
 - `all` stops after `script`. `continue` replays every script rule (schema, speakable narration, sources, duration against the
   target) before anything is spent, because the script may have been edited by hand.
 - LLM: `REELFORGE_LLM_BUDGET` per reel, as in the short mode.
-- Voice: GPU voice is capped by `REELFORGE_GPU_DAILY_CAP`; takes are cached by text, so only changed shots are paid again.
+- Voice: without `--voice-provider` or `REELFORGE_VOICE`, a GPU voice is kept while it matches the script and `continue` refuses
+  otherwise; the stub replaces it only with `--force-voice`. GPU voice is capped by `REELFORGE_GPU_DAILY_CAP`; takes are cached
+  by text, so only changed shots are paid again.
   A take refused by the checks stops `continue` before images, so you can fix the narration of that shot.
 - Images: a provider declares a cost per image; `images` refuses to start when what is missing would take the reel over
   `REELFORGE_IMAGES_BUDGET` (default 2 USD, `0` forbids any paid image). Only changed prompts are regenerated.
@@ -55,6 +60,10 @@ chapter in the description.
 - `package.module:Class`: your own backend. The class is created with the reel, `Class(reel)`, and implements
   `name`, `cost_usd` (per image), `fingerprint()` and `generate(prompt, out_png, *, width, height, seed)` (see
   `reelforge/longform/images.py`). The environment variable names a module that is imported and run: set it only to code you trust.
+
+With neither, the default is `stub`, but it never replaces pictures made by another provider. Those of `files` are read again
+from `images-in/` (free). Those of your own backend are kept while they still match the script, and the step refuses otherwise.
+Name `stub` to replace them. The voice has its own rule (above).
 
 ## Limits
 

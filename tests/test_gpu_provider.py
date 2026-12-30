@@ -37,8 +37,12 @@ class DoubleProvider:
     def call(self, function, request, *, timeout_s=1800.0):
         return self.wait(function, self.submit(function, request))
 
-    def call_many(self, function, requests, *, timeout_s=1800.0):
-        return [self.call(function, r) for r in requests]
+    def call_many(self, function, requests, *, timeout_s=1800.0, on_result=None):
+        results = [self.call(function, r) for r in requests]
+        for i, res in enumerate(results):
+            if on_result:
+                on_result(i, res)
+        return results
 
     @staticmethod
     def deploy():
@@ -55,7 +59,7 @@ class DoubleProvider:
         return ["double: ok"]
 
     @staticmethod
-    def estimate_cost(gpu, compute_s):
+    def estimate_cost(gpu, compute_s, queue_s=0.0):
         return round(compute_s * 0.001, 5)
 
     @staticmethod
@@ -102,6 +106,12 @@ def test_a_registered_provider_is_selected_by_configuration(double):
     p = registry.create(journal=None)
     assert isinstance(p, DoubleProvider) and isinstance(p, GPUProvider)
     assert "double" in registry.names()
+
+
+def test_methods_called_on_the_class_are_static_in_the_interface():
+    import inspect
+    for name in ("credentials_problem", "estimate_cost", "deploy", "undeploy"):
+        assert isinstance(inspect.getattr_static(GPUProvider, name), staticmethod), name
 
 
 def test_registration_by_import_path(monkeypatch):

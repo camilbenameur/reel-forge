@@ -6,6 +6,7 @@
 //    We keep type, description, exampleProps, cues.
 // 2) Fallback: read the README.md files of studio/src/scenes (and of its sub-folders): lines such as
 //    "- `type` - description" or table rows "| `type` | description |".
+//    It knows neither cues nor example props and misses scenes: it never replaces a catalog exported from the registry.
 // No npm dependency is added. ESM code.
 
 import { createRequire } from 'node:module';
@@ -96,11 +97,23 @@ function fromReadmes() {
   return [...seen.values()];
 }
 
+function fromRegistryCatalog(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')).source === 'registry';
+  } catch {
+    return false;
+  }
+}
+
 let scenes;
 let source = 'registry';
 try {
   scenes = await fromRegistry();
 } catch (e) {
+  if (fromRegistryCatalog(output)) {
+    console.error(`[catalog] registry unreadable (${e.message}); ${output} is kept: run \`npm ci\` in studio/ and export again`);
+    process.exit(1);
+  }
   console.error(`[catalog] registry unreadable (${e.message}); falling back to the READMEs`);
   source = 'readme';
   scenes = fromReadmes();

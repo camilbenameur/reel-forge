@@ -1,8 +1,9 @@
 """Long-form check: objective measurements of render.mp4 against timeline.json, a contact sheet, qa/report.md.
 
-Errors block ``package``: no video or audio track, wrong dimensions or frame rate, duration off the timeline by more than
-half a second, an audio track far shorter than the video. Warnings do not: loudness away from -14 LUFS, shots whose voice take
-the voice step flagged. The contact sheet (about 60 frames, one every few seconds) is for the human render review.
+Errors stop ``long continue`` and ``long all`` before ``package`` (not the ``long package`` command): no video or audio track,
+wrong dimensions or frame rate, duration off the timeline by more than half a second, an audio track far shorter than the video.
+Warnings do not: loudness away from -14 LUFS, shots whose voice take the voice step flagged. The contact sheet (about 60 frames,
+one every few seconds) is for the human render review.
 """
 
 from __future__ import annotations
@@ -89,8 +90,8 @@ def run(reel: Reel, force: bool = False) -> Result:
         res.warnings.append(f"{shot_id}: the voice take was refused by the checks and kept as the best attempt")
     if not res.errors:
         res.measures["sheet_frames"] = contact_sheet(video, reel.path("qa", "contact-sheet.jpg"), res.measures["duration"])
-    short_check.write_report(reel, res, None)
     write_json(reel.path("qa", "result.json"), {"errors": res.errors, "warnings": res.warnings, "measures": res.measures})
+    short_check.write_report(reel, res, None)            # last: a first report.md is taken for a finished step
     reel.mark(report_md, video, tl_path)
     reel.update_state(check={"ok": not res.errors, "errors": len(res.errors), "warnings": len(res.warnings)})
     return res

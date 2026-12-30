@@ -28,10 +28,11 @@ Requirements: Python 3.11+, Node 20+, ffmpeg.
     python -m venv .venv && . .venv/bin/activate
     pip install -e '.[quality,recognition,llm,test]'     # add ',deploy' to deploy the GPU worker
     (cd studio && npm ci --ignore-scripts)
+    (cd studio && npx remotion browser ensure)           # headless browser of `render` (network; again after each `npm ci`)
     cp .env.example .env                                 # then fill in only the names you need
 
-With the defaults (`REELFORGE_LLM=stub`, `REELFORGE_VOICE=stub`) the whole pipeline runs offline, for free, on fixtures and
-deterministic beeps. That is the way to try it first:
+With the defaults (`REELFORGE_LLM=stub`, `REELFORGE_VOICE=stub`) the whole pipeline runs offline once installed, for free, on
+fixtures and deterministic beeps. That is the way to try it first:
 
     python -m reelforge all "How freelancers automate invoicing"      # new -> script, then STOPS for review
     $EDITOR reels/<date>-<slug>/script.json                           # human gate 1: review the script
@@ -47,8 +48,9 @@ reelforge never publishes anything. Two points always need a person:
 1. **Script review.** `all` stops after `script` so the text can be read and edited before any paid step. `continue`
    revalidates the (possibly hand-edited) script in full before spending anything.
 2. **Render review.** `check` runs objective measurements (dimensions, audio present, frozen frames, empty screens; errors
-   block `package`) and writes a contact sheet to `qa/`. `--review` adds an advisory visual review by a vision model. A person
-   still watches `render.mp4` with sound before posting.
+   stop `continue` and `all` before `package`; the `package` command run by hand does not look at them) and writes a contact
+   sheet to `qa/`. `--review` adds an advisory visual review by a vision model. A person still watches `render.mp4` with sound
+   before posting.
 
 `package` writes `caption.txt` and `cover.jpg` and a `qa/compliance.md` listing what the publisher must tick by hand (AI label,
 voice consent, licences, caption). Publishing is manual.
@@ -85,7 +87,7 @@ CRLF and BOM files are read correctly. A secret value is never printed, logged o
 | `REELFORGE_LLM` | `stub` (default, fixtures) / `api` (publishable) / `claude-code` (test only: reel flagged not publishable) |
 | `REELFORGE_ANTHROPIC_API_KEY` | key for `api` mode |
 | `REELFORGE_LLM_BUDGET` | LLM cap per reel in USD (default 5; `0` forbids spending; `off` removes the cap) |
-| `REELFORGE_VOICE` | `stub` (default) / `gpu` |
+| `REELFORGE_VOICE` | `stub` (default) / `gpu`; a GPU voice is never replaced or paid again unasked |
 | `REELFORGE_GPU_PROVIDER` | serverless GPU provider (default: the bundled adapter, see [Providers](#providers)) |
 | `REELFORGE_GPU_DAILY_CAP` | daily GPU cap in USD, all reels together (default 3) |
 | `REELFORGE_LANGUAGE` | default reel language (`en` or `fr`) |
@@ -103,7 +105,12 @@ only talks to a provider-neutral interface; see [Providers](#providers).
     python -m reelforge gpu deploy            # needs the provider's credentials and tooling; starts no GPU
     python -m reelforge design-voice          # invent the reference voice (no real person cloned)
     python -m reelforge voice --provider gpu
+    python -m reelforge continue              # keeps the GPU voice of the reel
     python -m reelforge gpu status | balance | costs | stop
+
+Without `--provider` or `REELFORGE_VOICE`, a reel voiced on the GPU keeps that voice while it matches the script, and the step
+refuses otherwise: nothing is paid again unasked. The stub refuses to replace a GPU voice, even with `REELFORGE_VOICE=stub`,
+unless the voice step is forced (`voice --provider stub --force`).
 
 Measured numbers: see the table of the bundled adapter in [Providers](#providers).
 
@@ -131,19 +138,24 @@ Measured numbers (RunPod adapter, serverless, 2026-11-18):
 | Cold start | 1.5 to 2.5 minutes, billed |
 | Billing vs logged compute | about 1.9x (cold starts and idle time included) |
 | Cards used | 16 GB cards first (0.58 USD/h), then 24 GB (up to 1.34 USD/h for a 4090) |
+| Scale | 0 to 2 workers; nothing runs and nothing is billed at rest |
 
 **Adding a provider.** Write a class with the methods of `GPUProvider` in `reelforge/gpu/providers/<name>.py` (the `call` and
 `call_many` helpers, the cancel-on-failure and journal-once guarantees are documented in `base.py`; the RunPod adapter is the
-reference), give it a `name`, a static `credentials_problem()` returning `None` or a fix-it message, and `estimate_cost` /
-`plan_estimate` so the daily cap keeps working. Register it in `reelforge/gpu/registry.py` (`register("<name>", "module:Class")`
-or an entry of the built-in table), then select it with `REELFORGE_GPU_PROVIDER=<name>`. Test it with HTTP doubles, never a real
-account: `reelforge/gpu/providers/runpod_fake.py` shows the pattern.
-| Scale | 0 to 2 workers; nothing runs and nothing is billed at rest |
+reference), give it a `name`, a static `credentials_problem()` returning `None` or a fix-it message, a static
+`estimate_cost(gpu, compute_s, queue_s=0.0)` and `plan_estimate` so the daily cap keeps working. The class is created as
+`Class(journal=...)`, where `journal(function, result)` is to be called once for every job that ends (and its `submitted`
+attribute, when it has one, for every job submitted), and as `Class()` by `gpu status | balance`. `call_many` must accept
+`on_result` and call it for each successful result, even when the call then raises. Register it in
+`reelforge/gpu/registry.py` (`register("<name>", "module:Class")` or an entry of the built-in table), then select it with
+`REELFORGE_GPU_PROVIDER=<name>`. Test it with HTTP doubles, never a real account:
+`reelforge/gpu/providers/runpod_fake.py` shows the pattern.
 
-The client uses only the standard library, cancels jobs on timeout, polling failure or Ctrl-C, retries transient errors, and
-bounds job size. Every finished job is logged to the reel's `costs.jsonl` and to a machine-wide ledger
-(`~/.config/reelforge/gpu-spend.jsonl`) that carries the daily cap: a call is refused before submission if its conservative
-estimate would pass `REELFORGE_GPU_DAILY_CAP`.
+The client uses only the standard library, cancels jobs on timeout, polling failure, Ctrl-C or SIGTERM (a warning names a job
+that could not be cancelled), retries transient errors, and bounds job size. Every finished job is logged to the reel's
+`costs.jsonl` and to a machine-wide ledger (`~/.config/reelforge/gpu-spend.jsonl`) that carries the daily cap: a call is refused
+before submission if its conservative estimate would pass `REELFORGE_GPU_DAILY_CAP`. That ledger also gets each job as soon as it
+is submitted, so a job left behind by a killed process counts in the cap and is listed by `gpu costs`.
 
 ## Commands
 
@@ -166,6 +178,10 @@ estimate would pass `REELFORGE_GPU_DAILY_CAP`.
 | `catalog` | list the scene catalog (`--export` regenerates it) |
 | `design-voice` | invent the reference voice and keep the best candidate |
 | `gpu deploy\|status\|balance\|stop\|costs` | manage the serverless voice app |
+
+The render (port 4310) and the studio (`cd studio && npm run dev`, port 4311) listen on every network interface and ask for
+no password. On a shared network or a server, block both ports with a firewall
+([details](docs/architecture.md#studio)).
 
 ## Reel folder
 

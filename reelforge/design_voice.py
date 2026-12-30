@@ -2,15 +2,18 @@
 
 No person is cloned: the model creates a voice from a description. Several seeds give several candidates (written to
 voice-reference/candidates/), the best one is copied to voice-reference/reference.wav; reference.txt keeps the spoken text and
-reference.source keeps the description, the seed, the date and the model (hence the fact that the voice is invented, which the
-caption's AI disclosure is computed from).
+reference.source keeps the description, the language, the seed, the date, the model and the SHA-256 of every candidate (hence
+the fact that the voice is invented, as long as reference.wav is one of them; the caption's AI disclosure is computed from that).
 
 Default description and text: those of voice-reference/reference.source (line "Description: ...") and reference.txt, else the
-built-in ones. Choice of the best candidate: the heuristic take score (no model needed); WER is not used (no reference to read).
+built-in ones. The text of reference.txt keeps the language noted in reference.source (line "Language: ..."), and is not reused
+for another one. Choice of the best candidate: the heuristic take score (no model needed); WER is not used (no reference to read).
+A candidate cut at the token cap, or whose audio the worker dropped, is never retained: it would not match its transcript.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from datetime import datetime, timezone
@@ -30,23 +33,49 @@ DEFAULT_DESCRIPTION = ("A warm, clear voice of an adult speaker, mid-range pitch
                        "pace, like a teacher explaining something simple to a friend.")
 DEFAULT_TEXT = ("Most people think making a short video is about the editing. It is not. It is about the first second, the "
                 "promise you make, and whether you keep it before the end.")
+DEFAULT_TEXT_FR = ("On croit souvent qu'une vidéo courte se joue au montage. C'est faux. Tout se joue dans la première seconde, dans la "
+                   "promesse que vous faites, et dans votre façon de la tenir jusqu'à la fin.")
 _DESCRIPTION = re.compile(r"^\s*Description\s*:\s*(.+?)\s*$", re.I | re.M)
 _SEED = re.compile(r"^\s*Seed\s*:\s*(\d+)", re.I | re.M)
+# a note is signed by hand too: a whole hash counts wherever it is (bare sha256sum output, mistyped label), and a line that
+# opens with the label shows that the note was meant to be signed
+_SHA256_LINE = re.compile(r"^\s*SHA-?256\b", re.I | re.M)
+_HASH = re.compile(r"\b[0-9a-f]{64}\b", re.I)
+_LANGUAGE = re.compile(rf"^\s*Language\s*:\s*({'|'.join(config.LANGUAGES)})\s*$", re.I | re.M)
 Scorer = Callable[[Path, str], "float | None"]
 
 
 def read_source(folder: Path) -> dict[str, str]:
-    """Description and seed of reference.source (free format: lines "Description: ..." and "Seed: N")."""
+    """Description, seed and language of reference.source (free format: lines "Description: ...", "Seed: N", "Language: en")."""
     path = folder / "reference.source"
     if not path.is_file():
         return {}
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8", errors="replace")
     out: dict[str, str] = {}
     if m := _DESCRIPTION.search(text):
         out["description"] = m.group(1)
     if m := _SEED.search(text):
         out["seed"] = m.group(1)
+    if m := _LANGUAGE.search(text):
+        out["language"] = m.group(1).lower()
     return out
+
+
+def describes_reference(folder: Path) -> str:
+    """Whether reference.source describes the current reference.wav. The SHA-256 hashes written by ``design-voice`` decide (one
+    per candidate, as another one may be chosen by ear): a recording put in place of the invented voice is not invented.
+    "yes" or "no" (also without a note); "unsigned" for a note without a hash or SHA-256 line: nothing ties it to the excerpt;
+    "unreadable" for a SHA-256 line but no whole hash: the note was signed, but it cannot be checked."""
+    path = folder / "reference.source"
+    if not path.is_file():
+        return "no"
+    # NUL bytes: a line appended by a shell that writes UTF-16 must still be found
+    text = path.read_text(encoding="utf-8", errors="replace").replace("\0", "")
+    noted = [h.lower() for h in _HASH.findall(text)]
+    if not noted:
+        return "unreadable" if _SHA256_LINE.search(text) else "unsigned"
+    wav = folder / "reference.wav"
+    return "yes" if wav.is_file() and hashlib.sha256(wav.read_bytes()).hexdigest() in noted else "no"
 
 
 def parse_seeds(raw: str | None) -> list[int]:
@@ -90,9 +119,9 @@ def _archive_previous(folder: Path, now: Callable[[], datetime] | None = None) -
 
 def design(description: str | None = None, text: str | None = None, seeds: list[int] | None = None, *, client=None,
            folder: Path | None = None, score: Scorer | None = score_candidate,
-           now: Callable[[], datetime] | None = None, force: bool = False) -> dict:
+           now: Callable[[], datetime] | None = None, force: bool = False, language: str | None = None) -> dict:
     """Write the candidates, choose the best and write reference.wav / .txt / .source. Returns a report (dict).
-    ``client``: a VoiceClient (tests: over a fake transport); ``score=None``: take the first candidate.
+    ``client``: a VoiceClient (tests: over a fake transport); ``score=None``: take the first usable candidate.
     An existing reference voice is never replaced without ``force``: every reel's take cache is keyed on it (a new reference
     invalidates the paid takes) and its reference.source / reference.consent may be a hand-written provenance note. With
     ``force`` the previous files are archived in voice-reference/previous/<timestamp>/ first."""
@@ -103,9 +132,15 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     source = read_source(folder)
     description = (description or source.get("description") or DEFAULT_DESCRIPTION).strip()
     text_path = folder / "reference.txt"
-    if text is None and text_path.is_file():
-        text = text_path.read_text(encoding="utf-8")
-    text = (text or DEFAULT_TEXT).strip()
+    reusable = text is None and text_path.is_file()
+    reused = text_path.read_text(encoding="utf-8").strip() if reusable else None
+    noted = source.get("language") if reusable else None
+    if noted is None and reused == DEFAULT_TEXT:            # a note older than its Language line: the built-in text is known
+        noted = "en"
+    language = config.language(language or noted)
+    if reusable and noted in (None, language):
+        text = reused
+    text = (text or (DEFAULT_TEXT_FR if language == "fr" else DEFAULT_TEXT)).strip()
     seeds = seeds or list(DEFAULT_SEEDS)
     if client is None:
         from .gpu.voice import VoiceClient
@@ -114,23 +149,33 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
         except (GPUError, costs.BudgetExceeded) as exc:
             raise ReelError(f"design-voice: {exc}") from exc
     try:
-        candidates = client.design(description, text, language="en", seeds=seeds)
+        candidates = client.design(description, text, language=language, seeds=seeds)
     except (GPUError, costs.BudgetExceeded) as exc:
         raise ReelError(f"design-voice: {exc}") from exc
     if not candidates:
         raise ReelError("design-voice: the GPU function returned no candidate")
     folder_candidates = folder / "candidates"
     folder_candidates.mkdir(parents=True, exist_ok=True)
-    results = []
+    results, usable = [], []
     for i, c in enumerate(candidates):
         seed = c.seed if c.seed is not None else seeds[min(i, len(seeds) - 1)]
+        if c.audio_dropped:
+            log.warning("candidate seed %s: audio dropped by the worker (%.1f s generated), ignored", seed, c.duration_s)
+            continue
         path = folder_candidates / f"candidate-{seed}.wav"
         path.write_bytes(c.wav(RATE))
-        value = score(path, text) if score else None
+        value = score(path, text) if score and not c.cap_reached else None
         results.append({"seed": seed, "file": path, "score": value, "duration_s": round(c.duration_s, 2)})
+        if c.cap_reached:
+            log.warning("candidate seed %s: cut at the token cap (%.1f s), cannot be retained", seed, c.duration_s)
+            continue
+        usable.append(results[-1])
         log.info("candidate seed %s: %.1f s, score %s", seed, c.duration_s, "?" if value is None else f"{value:.1f}")
-    scored = [r for r in results if r["score"] is not None]
-    best = max(scored, key=lambda r: r["score"]) if scored else results[0]
+    if not usable:
+        raise ReelError("design-voice: no usable candidate (all were cut at the token cap or dropped by the worker): "
+                        "try other --seeds or a shorter --text")
+    scored = [r for r in usable if r["score"] is not None]
+    best = max(scored, key=lambda r: r["score"]) if scored else usable[0]
     archived = _archive_previous(folder, now)
     if archived:
         log.info("previous reference archived in %s", archived)
@@ -138,17 +183,22 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     text_path.write_text(text + "\n", encoding="utf-8")
     from .gpu.voice import VoiceClient
     day = (now or (lambda: datetime.now(timezone.utc)))().date().isoformat()
+    # every candidate, not only the retained one: another may be chosen by ear and copied over reference.wav
+    hashes = "".join(f"SHA-256: {hashlib.sha256(r['file'].read_bytes()).hexdigest()}\n" for r in results)
     (folder / "reference.source").write_text(
         "INVENTED VOICE (Qwen3-TTS VoiceDesign): no person is cloned.\n"
         f"Description: {description}\n"
+        f"Language: {language}\n"
         f"Seed: {best['seed']}\n"
         f"Date: {day}\n"
+        f"{hashes}"
         f"Model: {getattr(client, 'DESIGN_MODEL', 'Qwen3-TTS-12Hz-1.7B-VoiceDesign')} "
         f"(reference then cloned by {VoiceClient.MODEL})\n"
         + (f"Score: {best['score']:.1f}/100\n" if best["score"] is not None else ""), encoding="utf-8")
     return {"candidates": results, "retained": best, "description": description, "archived": archived}
 
 
-def run(description: str | None = None, text: str | None = None, seeds: str | None = None, force: bool = False) -> dict:
+def run(description: str | None = None, text: str | None = None, seeds: str | None = None, force: bool = False,
+        language: str | None = None) -> dict:
     """Entry point of the CLI command."""
-    return design(description, text, parse_seeds(seeds), force=force)
+    return design(description, text, parse_seeds(seeds), force=force, language=language)

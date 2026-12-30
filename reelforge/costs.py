@@ -5,14 +5,17 @@ Two ledgers:
 - the machine-wide GPU ledger, ``~/.config/reelforge/gpu-spend.jsonl`` (or ``REELFORGE_GPU_LEDGER``), which carries the DAILY
   CAP (``REELFORGE_GPU_DAILY_CAP``, 3 USD by default): beyond it, no GPU job is submitted that UTC day. The check is made BEFORE a call with a conservative estimate of the whole
   call (GPUProvider.plan_estimate), not only against what is already spent.
+  A job is written there twice: when it is submitted (``gpu-submitted``, planned cost), then when it ends (``gpu``, which
+  replaces the first line in every total). A job whose process was killed keeps its planned cost.
 
-GPU costs are estimates: job compute time times the card rate times the provider billing factor (see the adapter in gpu/providers/).
+GPU costs are estimates made by the provider adapter from the wait and compute times of the job (see gpu/providers/).
 Nothing written here ever contains a secret.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -20,6 +23,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import secrets
+
+log = logging.getLogger("reelforge.costs")
 
 DEFAULT_DAILY_CAP_USD = 3.0
 # USD per million tokens: input, output, cache read. An unknown model is counted at the most expensive rate.
@@ -29,6 +34,7 @@ LLM_PRICES: dict[str, tuple[float, float, float]] = {
     "claude-haiku-5-5": (0.10, 0.50, 0.01),
 }
 CACHE_WRITE_FACTOR = 1.25
+GPU_SUBMITTED = "gpu-submitted"        # line type of a job sent to the GPU and not ended yet
 
 
 class BudgetExceeded(RuntimeError):
@@ -95,10 +101,17 @@ def daily_cap() -> float:
     return value if value >= 0 else DEFAULT_DAILY_CAP_USD
 
 
+def gpu_lines(ledger: Ledger | None = None) -> list[dict[str, Any]]:
+    """The GPU lines that count: every job that ended, and the submitted ones of which no end was written (still running, or
+    left behind by a killed process)."""
+    lines = (ledger or Ledger(gpu_ledger_path())).lines()
+    ended = {l.get("job") for l in lines if l.get("type") == "gpu"}
+    return [l for l in lines if l.get("type") == "gpu" or (l.get("type") == GPU_SUBMITTED and l.get("job") not in ended)]
+
+
 def gpu_spend_today(ledger: Ledger | None = None) -> float:
-    ledger = ledger or Ledger(gpu_ledger_path())
     start = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00")
-    return ledger.total("gpu", since=start)
+    return round(sum(l.get("cost_usd", 0.0) for l in gpu_lines(ledger) if l.get("ts", "") >= start), 6)
 
 
 def check_gpu_budget(estimate_usd: float = 0.0, ledger: Ledger | None = None) -> None:
@@ -112,14 +125,14 @@ def check_gpu_budget(estimate_usd: float = 0.0, ledger: Ledger | None = None) ->
 
 def gpu_journal(reel_ledger: Ledger | None = None, step: str = "?") -> Callable[[str, Any], None]:
     """Callable for the provider's `journal=` argument: every ended job (completed, failed, timed out, cancelled) is written to the machine
-    ledger and the reel ledger."""
+    ledger and the reel ledger. Its attribute ``submitted`` writes a job to the machine ledger as soon as it exists."""
     from .gpu import registry
 
     provider = registry.provider_class()
 
     def record(function: str, res: Any) -> None:
         gpu = str(res.output.get("gpu") or "?")
-        cost = provider.estimate_cost(gpu, res.compute_s)
+        cost = provider.estimate_cost(gpu, res.compute_s, res.queue_s)
         details = {"function": function, "job": res.job, "gpu": gpu, "compute_s": res.compute_s,
                    "queue_s": res.queue_s, "estimated": True}
         status = (getattr(res, "extra", None) or {}).get("status")
@@ -129,4 +142,12 @@ def gpu_journal(reel_ledger: Ledger | None = None, step: str = "?") -> Callable[
         if reel_ledger is not None:
             reel_ledger.add(step=step, type_="gpu", cost_usd=cost, **details)
 
+    def submitted(function: str, job: str, planned_usd: float) -> None:
+        try:
+            Ledger(gpu_ledger_path()).add(step=step, type_=GPU_SUBMITTED, cost_usd=planned_usd, function=function, job=job,
+                                          estimated=True)
+        except OSError as exc:              # raising here would lose the id of a job that is running
+            log.warning("GPU job %s is not in the ledger (%s): if this process is killed, look for it in the console", job, exc)
+
+    record.submitted = submitted
     return record

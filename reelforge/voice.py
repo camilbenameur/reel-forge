@@ -1,6 +1,7 @@
 """The ``voice`` step: synthesis, check of every take, assembly, loudness -> voice.wav + voice/takes.json.
 
-Two splits (``--split`` or REELFORGE_VOICE_SPLIT, default: the provider's own):
+Two splits (``--split`` or REELFORGE_VOICE_SPLIT, default: that of the up-to-date voice or of the stopped run made with the
+same provider settings, else the provider's own; ``--force`` goes back to the provider's):
 
 - ``continuous`` (default of the gpu provider): consecutive beats are grouped into blocks as large as possible under
   REELFORGE_VOICE_BLOCK_MAX characters (600), joined by a line break and strong punctuation, so the model places its own
@@ -29,6 +30,7 @@ takes.json: one ``beats`` element per beat with its real ``start``/``duration`` 
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -38,6 +40,7 @@ import numpy as np
 
 from . import audio, config, media, recognition
 from .costs import BudgetExceeded
+from .package import reference_kind
 from .providers import PROVIDERS, ProviderError, VoiceProvider, choose  # noqa: F401
 from .recognition import Word
 from .reel import Reel, ReelError, read_json, write_json
@@ -240,13 +243,21 @@ def _block_takes(provider: VoiceProvider, reel: Reel, j: int, spoken: str, n: in
     if legacy:
         shutil.copyfile(reel.path("voice", f"block-{j:02d}.wav"), _take_file(reel, j, 1))
     if rechoose and not takes:
-        raise ReelError(f"voice --rechoose: block {j} has no cached take (run voice --takes N first)")
+        raise ReelError(f"voice --rechoose: block {j} has no cached take (run `voice --provider gpu --takes N` first)")
     if not rechoose:
         missing = n - sum(1 for p in takes if p["info"]["ok"])
         if missing > 0:
             probe()
             attempt = max((p["attempt"] for p in takes), default=-1) + 1
-            k = max((p["k"] for p in takes), default=0) + 1
+            # a file the cache entry vouches for is never written over: the run may stop before the entry is replaced
+            vouched = {p["k"] for p in entry.get("takes", [])}
+
+            def free(k: int) -> int:
+                while k in vouched:
+                    k += 1
+                return k
+
+            k = free(max((p["k"] for p in takes), default=0) + 1)
             budget, refused = missing * ATTEMPTS_PER_TAKE, None
             while missing > 0 and budget > 0:
                 x, sr, info, words, w = _attempt(provider, spoken, attempt, language)
@@ -255,7 +266,7 @@ def _block_takes(provider: VoiceProvider, reel: Reel, j: int, spoken: str, n: in
                     audio.write(_take_file(reel, j, k), x, sr)
                     takes.append({"k": k, "attempt": attempt, "info": info, "words": _words_json(words), "score": None,
                                   "wer": None})
-                    k += 1
+                    k = free(k + 1)
                     missing -= 1
                 else:
                     log.warning("block %d: take refused (seed attempt %d): %s", j, attempt, info["defect"])
@@ -269,6 +280,8 @@ def _block_takes(provider: VoiceProvider, reel: Reel, j: int, spoken: str, n: in
                 takes.append({"k": k, "attempt": a, "info": info, "words": _words_json(words), "score": None, "wer": None})
             elif missing > 0:
                 log.warning("block %d: only %d valid take(s) out of %d requested", j, sum(p["info"]["ok"] for p in takes), n)
+            if entry.get("key") != key:                 # the block file holds another text until the best take is copied
+                reel.path("voice", f"block-{j:02d}.wav").unlink(missing_ok=True)
             record(j, {"key": key, "info": takes[-1]["info"], "words": takes[-1]["words"],
                        "takes": [dict(p) for p in takes]})                              # GPU paid for: keep the takes at once
     if len(takes) > 1 or rechoose:
@@ -307,11 +320,74 @@ def _requests_to_prefetch(plan: list[dict], cache: dict, reel: Reel, multi: bool
     return requests
 
 
+def _recorded_takes(plan: list[dict], cache: dict) -> list[tuple[str, int]]:
+    """(text, attempt) of the takes the cache holds for these blocks."""
+    takes: list[tuple[str, int]] = []
+    for b in plan:
+        entry = cache.get(b["label"], {})
+        if entry.get("key") != b["key"]:
+            continue
+        attempts = [p.get("attempt", 0) for p in entry.get("takes") or []] or range(entry["info"].get("attempts", 1))
+        takes += [(b["spoken"], a) for a in attempts]
+    return takes
+
+
 def reference_warning() -> str | None:
-    if not (config.paths().voice_reference / "reference.source").is_file():
+    if reference_kind() != "invented":
         return None
     return ("INVENTED reference voice (Qwen3 VoiceDesign, see voice-reference/reference.source): no person is cloned; "
             "replace it with another reference before publishing if a specific voice is wanted")
+
+
+def _warn_layout_not_applied(kept: dict, made: str) -> None:
+    """The split and block size variables never redo a paid voice unasked: say so instead of dropping them silently."""
+    split, variable = kept.get("split"), config.voice_split_variable()      # a long-form report has neither
+    size, asked_size = kept.get("block_max"), os.environ.get("REELFORGE_VOICE_BLOCK_MAX", "").strip()
+    ignored = []
+    if split and variable and variable != split and variable != kept.get("split_variable", variable):
+        ignored.append("REELFORGE_VOICE_SPLIT")
+    if size and asked_size and asked_size != str(size):
+        ignored.append("REELFORGE_VOICE_BLOCK_MAX")
+    if ignored:
+        log.warning("%s not applied: no provider is asked, so the voice made with %s is kept as it is (ask for %s with the "
+                    "provider option or REELFORGE_VOICE to redo it)", " and ".join(ignored), made, made)
+
+
+def paid_voice(reel: Reel, provider: str | None, redo: bool, force: bool) -> dict | None:
+    """A GPU voice, or a GPU run that failed, is never paid again unasked and never replaced by beeps unasked. Without the
+    provider option nor REELFORGE_VOICE, returns that voice's report while it still matches the script (and no ``redo`` is asked),
+    else refuses; a stub asked that way refuses too unless the step is forced. None when the step can go on."""
+    made = (reel.state.get("voice") or {}).get("provider")
+    if made in (None, "stub"):
+        return None
+    if provider or os.environ.get("REELFORGE_VOICE", "").strip():
+        try:
+            name = config.voice_provider(provider)
+        except config.ConfigError as exc:
+            raise ReelError(f"voice: {exc}") from exc
+        if name == "stub" and not force:
+            raise ReelError(f"voice: this reel's voice was made with {made} (or a {made} run failed) and the stub (asked by an "
+                            f"option or REELFORGE_VOICE) would replace it with beeps: ask for {made}, or force the voice step "
+                            "to replace it")
+        return None
+    if not redo and reel.exists("voice", "takes.json") and reel.is_fresh(reel.path("voice.wav"), reel.path("script.json")):
+        previous = reel.read("voice", "takes.json")
+        if previous.get("provider") == made:            # not the beeps made before a GPU run that failed
+            log.info("voice.wav was made with %s and no provider is asked: kept", made)
+            _warn_layout_not_applied(previous, made)
+            return previous
+    raise ReelError(f"voice: this reel's voice was made with {made} (or a {made} run failed) and no provider is asked: ask for "
+                    f"{made} again (provider option or REELFORGE_VOICE), or for stub with the voice step forced to replace it "
+                    "with beeps")
+
+
+def remember_gpu(reel: Reel, provider: VoiceProvider) -> None:
+    """Called once the provider has passed its probe, before the first paid request: however the run then fails (a refused take,
+    the daily cap, Ctrl-C), with or without a take on disk, the next one never puts beeps in place of what was asked and paid
+    for."""
+    recorded = reel.state.get("voice") or {}
+    if provider.name == "gpu" and recorded.get("provider") != "gpu":
+        reel.update_state(voice={**recorded, "provider": "gpu"})
 
 
 # --- the step ----------------------------------------------------------------------------------------------------------------------------
@@ -320,6 +396,9 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         rechoose: bool = False, score: Score | None = None) -> dict:
     """``takes``: N takes per block (default REELFORGE_VOICE_TAKES, else 1). ``rechoose``: re-score the cached takes and
     reassemble, with no synthesis (no GPU). ``score``: function (wav, text) -> {"score", "wer"} (default: ``score_take``)."""
+    if kept := paid_voice(reel, provider, redo=force or rechoose or split is not None or takes is not None, force=force):
+        return kept
+    force = force and not rechoose                  # re-scoring the cached takes never redoes one
     output = reel.path("voice.wav")
     n_takes = config.voice_takes(takes)
     language = reel.language
@@ -328,16 +407,48 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     except ProviderError as exc:
         raise ReelError(f"voice: {exc}") from exc
     settings = prov.settings()
-    # everything that changes the audio (provider, model, reference, batch, sampling): key of the take cache and of the skip
+    # key of the take cache and of the skip: provider, model, reference, sampling. Not REELFORGE_VOICE_BATCH: it changes the
+    # draw, but takes already paid for stay valid (--force makes them again)
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
-    if not force and not rechoose and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
+
+    def layout(split_asked: str | None, max_default: int) -> tuple[str, int | None]:
+        """(split, block size): the split asked, else the variable, else the provider's; the block size of the variable,
+        else the given one."""
+        try:
+            name = config.voice_split(split_asked, prov.default_split)
+            return name, config.voice_block_max(max_default) if name == "continuous" else None
+        except config.ConfigError as exc:
+            raise ReelError(f"voice: {exc}") from exc
+
+    previous, kept = {}, {}
+    if not force and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
         previous = reel.read("voice", "takes.json")
-        if n_takes <= previous.get("takes_requested", 1) and previous.get("fingerprint") == fingerprint:
+    # nothing asked (`continue` has no --split, --takes says nothing of the blocks): the layout already paid for is kept,
+    # that of a run stopped after it had started to replace takes, else that of the up-to-date voice
+    stopped = reel.state.get("voice_unfinished") or {}
+    if not force and stopped.get("fingerprint") == fingerprint:
+        kept = stopped
+    elif previous.get("fingerprint") == fingerprint:
+        kept = previous
+    if rechoose and kept.get("split") != "continuous":          # only continuous takes can be re-scored
+        kept = {}
+    # --split always asks. REELFORGE_VOICE_SPLIT asks only when it has changed since the kept takes were made: a standing
+    # default must not undo a --split (a report that did not record the variable keeps its split)
+    variable = config.voice_split_variable()
+    asked = split or (variable if kept and variable != kept.get("split_variable", variable) else None)
+    mode, block_max = layout(asked or (kept.get("split", prov.default_split) if kept else None),
+                             kept.get("block_max") or config.DEFAULT_VOICE_BLOCK_MAX)
+    if previous and not rechoose and previous.get("fingerprint") == fingerprint:
+        same_layout = (previous.get("split", prov.default_split) == mode
+                       and previous.get("block_max", block_max) == block_max)          # not in older reports
+        if n_takes <= previous.get("takes_requested", 1) and same_layout:
+            if split and ("split_variable" not in previous or previous["split_variable"] != variable):
+                previous["split_variable"] = variable           # --split confirmed under this value: the next run keeps it
+                reel.write(previous, "voice", "takes.json")
             log.info("voice.wav is up to date: skipped")
             return previous
     script = load_validated(reel)
     try:
-        mode = config.voice_split(split, prov.default_split)
         multi = mode == "continuous" and prov.multi_take and (n_takes > 1 or rechoose)
         if rechoose and not multi:
             raise ReelError("voice --rechoose: only in continuous split with a multi-take provider (gpu)")
@@ -347,21 +458,32 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         scorer = score or score_take
         spoken_beats = [base.spoken_text(b["text"], language) for b in script["beats"]]
         if mode == "continuous":
-            groups = group_beats(spoken_beats, config.voice_block_max())
+            groups = group_beats(spoken_beats, block_max)
             pause = PAUSE_BLOCKS_S
         else:
+            block_max = None
             groups = [[i] for i in range(len(spoken_beats))]
             pause = PAUSE_BEATS_S
         probed = False                  # the probe happens before the first real take only: reassembly from cache needs no GPU
 
+        def unfinished() -> None:
+            """Call before a take or voice.wav changes: until the step ends the voice is stale, and this layout is resumed."""
+            reel.invalidate(output)
+            reel.update_state(voice_unfinished={"fingerprint": fingerprint, "split": mode, "split_variable": variable,
+                                                "block_max": block_max})
+
         def probe() -> None:
             nonlocal probed
-            if prov.probe_before_take and not probed:
-                log.info("voice: %s", prov.probe())
+            if not probed:
+                if prov.probe_before_take:
+                    log.info("voice: %s", prov.probe())
+                if prov.whisper_check:
+                    recognition.prepare()                   # before any GPU spending
+                remember_gpu(reel, prov)
                 probed = True
 
         cache_path = reel.path("voice", "cache.json")
-        cache = read_json(cache_path, {}) if cache_path.exists() and not force else {}
+        cache = read_json(cache_path, {}) if cache_path.exists() else {}
 
         def record(j_: int, entry: dict) -> None:
             cache[f"block-{j_}"] = entry
@@ -376,14 +498,21 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
                          "file": reel.path("voice", f"block-{j:02d}.wav" if mode == "continuous" else f"beat-{group[0]:02d}.wav"),
                          "key": f"{fingerprint}|{spoken}"})
         # all takes leave together (one GPU call: a batch is much faster than takes one by one)
-        requests = _requests_to_prefetch(plan, cache, reel, multi, n_takes, rechoose)
+        requests = _requests_to_prefetch(plan, {} if force else cache, reel, multi, n_takes, rechoose)
         if requests:
             probe()
             prov.prefetch(requests)
+            unfinished()                        # not before: a run that wrote and paid nothing leaves the voice as it was
+            if force and prov.keeps_takes:      # paid and on disk: they replace the old takes even if this run stops here
+                for b in plan:
+                    cache.pop(b["label"], None)
+                write_json(cache_path, cache)
         from .align import beat_boundaries
         beat_entries, blocks, pieces, t = [], [], [], 0.0
         for b in plan:
             j, group, texts, spoken, label, file, key = (b[k] for k in ("j", "group", "texts", "spoken", "label", "file", "key"))
+            if force and cache.pop(label, None):          # redone now; the blocks after it keep their takes if this run fails
+                write_json(cache_path, cache)
             entry = cache.get(label, {})
             summary = retained = None
             if multi:
@@ -398,6 +527,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
             else:
                 probe()
                 x, sr, info, words = _take(prov, spoken, language)
+                if cache.pop(label, None):      # it vouches for the file about to be written over
+                    write_json(cache_path, cache)
                 audio.write(file, x, sr)
                 cache[label] = {"key": key, "info": info, "words": _words_json(words)}
                 write_json(cache_path, cache)
@@ -432,12 +563,15 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
             log.info("silences shortened: %d cut(s), %.2f s removed", len(cuts), sum(r for _, r in cuts))
         raw = reel.path("voice", "voice-raw.wav")
         audio.write(raw, signal, SAMPLE_RATE)
+        unfinished()
         media.normalize_loudness(raw, output, lufs=LUFS)
         final_duration = audio.duration(*audio.read(output))
-    except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded) as exc:
+    except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded,
+            recognition.RecognitionError) as exc:
         raise ReelError(f"voice: {exc}") from exc
-    report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "split": mode, "language": language,
-              "takes_requested": n_takes, "pause_beats": PAUSE_BEATS_S if mode == "beat" else None,
+    report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "split": mode,
+              "split_variable": variable, "block_max": block_max,
+              "language": language, "takes_requested": n_takes, "pause_beats": PAUSE_BEATS_S if mode == "beat" else None,
               "pause_blocks": PAUSE_BLOCKS_S if mode == "continuous" else None, "duration": round(final_duration, 4),
               "raw_duration": round(t, 4), "lufs_target": LUFS, "sample_rate": SAMPLE_RATE,
               "rejected_beats": [p["index"] for p in beat_entries if not p["ok"]], "blocks": blocks, "beats": beat_entries}
@@ -445,5 +579,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         report["warning"] = warning
     reel.write(report, "voice", "takes.json")
     reel.mark(output, reel.path("script.json"))
-    reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_beats": report["rejected_beats"]})
+    prov.release(_recorded_takes(plan, cache))      # raw copies of recorded takes: no longer needed to resume
+    reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_beats": report["rejected_beats"]},
+                      voice_unfinished=None)
     return report

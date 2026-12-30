@@ -1,7 +1,7 @@
 """Registry of GPU providers, chosen by configuration.
 
 ``REELFORGE_GPU_PROVIDER`` names the provider. Built-in providers are imported lazily, so a provider's
-dependencies are only needed when it is selected. To add one, see "Adding a provider" in docs/architecture.md.
+dependencies are only needed when it is selected. To add one, see "Adding a provider" in the README.
 """
 
 from __future__ import annotations

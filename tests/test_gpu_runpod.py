@@ -1,6 +1,7 @@
 """RunPod adapter, voice client and management CLI, with no network: the fake RunPod of reelforge.gpu.providers.runpod_fake."""
 
 import base64
+import http.client
 import importlib.util
 import io
 import json
@@ -13,13 +14,13 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from reelforge import costs
+from reelforge import costs, providers
 from reelforge.gpu import __main__ as gpu_cli
 from reelforge.gpu.providers import runpod as rp_mod
 from reelforge.gpu import voice as gv
 from reelforge.gpu.base import GPUError
 from reelforge.gpu.providers.runpod import RunPodProvider
-from reelforge.gpu.providers.runpod_fake import KEY, FakeRunPod, client
+from reelforge.gpu.providers.runpod_fake import KEY, FakeRunPod, Response, client
 from reelforge.testing import fixed_voice_output, flac, voice_output
 
 
@@ -79,6 +80,49 @@ def test_polling_retries_5xx():
     assert c.wait("voice", job).output["ok"]
 
 
+def test_polling_survives_a_network_cut_of_one_minute():
+    fake = FakeRunPod(voice_output)
+    c = client(fake)
+    job = c.submit("voice", {"segments": [{"text": "a"}]})
+
+    def opener(req, timeout=None):
+        if c._clock() < 60:
+            raise urllib.error.URLError(OSError("network is unreachable"))
+        return fake(req, timeout)
+    c._open = opener
+    assert c.wait("voice", job).output["ok"] and fake.cancelled == []
+
+
+class Truncated:
+    """A response whose connection closes before the end of the body."""
+
+    def read(self, n=-1):
+        raise http.client.IncompleteRead(b"{", 100)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_truncated_status_response_is_read_again():
+    fake = FakeRunPod(voice_output)
+    c = client(fake)
+    job = c.submit("voice", {"segments": [{"text": "a"}]})
+    cut = [1]
+    c._open = lambda req, timeout=None: Truncated() if cut and cut.pop() else fake(req, timeout)
+    assert c.wait("voice", job).output["ok"] and fake.cancelled == []
+
+
+def test_truncated_submission_is_not_repeated():
+    calls = []
+    c = RunPodProvider(KEY, opener=lambda req, timeout=None: calls.append(1) or Truncated(), sleep=lambda s: None)
+    with pytest.raises(GPUError, match="IncompleteRead"):
+        c.submit("voice", {})
+    assert len(calls) == 1                           # the job may exist: a second POST could be billed twice
+
+
 def test_submission_is_not_repeated_after_a_5xx_or_a_timeout():
     for code in (500, 502, 503, 504):
         fake = FakeRunPod(voice_output, http_failures=1, failure_code=code)
@@ -132,6 +176,19 @@ def test_timeout_cancels_the_job_before_raising():
     with pytest.raises(GPUError, match="cancelled") as e:
         c.call("voice", {"segments": [{"text": "a"}]}, timeout_s=30)
     assert fake.cancelled == ["job-0"] and e.value.job == "job-0"
+
+
+def test_timeout_message_tells_when_the_job_could_not_be_cancelled():
+    fake = FakeRunPod(voice_output, stuck=True)
+    c = client(fake)
+
+    def opener(req, timeout=None):
+        if "/cancel/" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, io.BytesIO(b"overloaded"))
+        return fake(req, timeout)
+    c._open = opener
+    with pytest.raises(GPUError, match="job-0 not finished after 30 s.*could not be cancelled and may still be billing"):
+        c.call("voice", {"segments": [{"text": "a"}]}, timeout_s=30)
 
 
 def test_worker_failure_carries_correctable_flag():
@@ -218,6 +275,31 @@ def test_journal_estimate_reaches_the_ledgers(tmp_path):
     assert costs.gpu_spend_today() == line["cost_usd"]
 
 
+def test_a_job_left_by_a_killed_process_stays_in_the_ledger_and_in_the_cap(tmp_path, capsys):
+    reel = costs.Ledger(tmp_path / "costs.jsonl")
+    c = client(FakeRunPod(voice_output), journal=costs.gpu_journal(reel, "voice"))
+    killed = c.submit("voice", {"segments": [{"text": "x" * 300}]})        # nothing runs after a SIGKILL
+    planned = RunPodProvider.plan_estimate(1, 3)
+    assert costs.gpu_spend_today() == planned and reel.lines() == []
+    assert gpu_cli.main(["costs"]) == 0
+    out = capsys.readouterr().out
+    assert f"{planned:.4f} USD" in out and f"job {killed} (voice" in out and "no end recorded" in out
+
+    c.wait("voice", killed)                                                # the end replaces the planned cost
+    assert costs.gpu_spend_today() == reel.lines()[0]["cost_usd"] < planned
+    assert gpu_cli.main(["costs"]) == 0
+    out = capsys.readouterr().out
+    assert f"{costs.gpu_spend_today():.4f} USD" in out and "no end recorded" not in out
+
+
+def test_an_unwritable_ledger_does_not_lose_the_id_of_a_submitted_job(tmp_path, monkeypatch, caplog):
+    (tmp_path / "file").write_text("")
+    monkeypatch.setenv("REELFORGE_GPU_LEDGER", str(tmp_path / "file" / "ledger.jsonl"))
+    c = client(FakeRunPod(voice_output), journal=costs.gpu_journal(None, "voice"))
+    assert c.submit("voice", {"segments": [{"text": "a"}]}) == "job-0"
+    assert "GPU job job-0 is not in the ledger" in caplog.text
+
+
 def test_call_many_journals_the_cancelled_siblings_once():
     journal = Journal()
 
@@ -232,7 +314,160 @@ def test_call_many_journals_the_cancelled_siblings_once():
     assert len(journal.lines) == 4 and sorted(fake.cancelled) == ["job-2", "job-3"]
 
 
-def test_polling_failure_cancels_the_job_and_journals_it():
+def test_abandoned_jobs_still_in_queue_are_not_charged_as_compute():
+    fake = FakeRunPod(voice_output)
+    c = client(fake, journal=costs.gpu_journal(None, "voice"))
+    c._open = lambda req, timeout=None: (Response({"status": "IN_QUEUE"}) if "/status/" in req.full_url else fake(req, timeout))
+    with pytest.raises(GPUError, match="not finished"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c")])
+    assert fake.cancelled == ["job-0", "job-1", "job-2"]
+    ended = [l for l in costs.Ledger(costs.gpu_ledger_path()).lines() if l["type"] == "gpu"]
+    assert [l["compute_s"] for l in ended] == [0.0, 0.0, 0.0]
+    assert costs.gpu_spend_today() < 0.3             # 1800 s of waiting used to count 1.27 USD per job
+
+
+def test_abandoned_job_that_already_ended_is_journaled_with_its_real_times():
+    journal = Journal()
+
+    def sometimes(f, r):
+        return {"ok": False, "error": "boom"} if r["segments"][0]["text"] == "bad" else voice_output(f, r)
+    fake = FakeRunPod(sometimes)
+    c = client(fake, journal=journal)
+    submit = c.submit
+
+    def quick(function, request):
+        job = submit(function, request)
+        fake.jobs[job]["n"] = 10                     # already finished on the server at the first look
+        return job
+    c.submit = quick
+    with pytest.raises(GPUError, match="boom"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("bad", "ok")])
+    assert fake.cancelled == [] and journal.lines[1][1:4] == ("job-1", "COMPLETED", 4.2)
+
+
+class CutBody(io.BytesIO):
+    """The body of an HTTP error whose connection closes before the end."""
+
+    def read(self, n=-1):
+        raise http.client.IncompleteRead(b"")
+
+
+def test_an_unreadable_error_body_does_not_stop_the_cancellations():
+    fake = FakeRunPod(lambda f, r: {"ok": False, "error": "boom"})
+    c = client(fake)
+
+    def opener(req, timeout=None):
+        if req.full_url.endswith("/cancel/job-1"):
+            raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, CutBody())
+        return fake(req, timeout)
+    c._open = opener
+    with pytest.raises(GPUError, match="boom"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c")])
+    assert fake.cancelled == ["job-2"]               # job-0 failed, cancelling job-1 was refused: job-2 must still be stopped
+    assert c.cancel("voice", "job-1") is False
+
+
+def test_an_unwritable_line_does_not_stop_the_cancellations(caplog):
+    def journal(function, res):
+        if res.job == "job-1":
+            raise OSError(28, "No space left on device")
+    fake = FakeRunPod(lambda f, r: {"ok": False, "error": "boom"})
+    c = client(fake, journal=journal)
+    with pytest.raises(GPUError, match="boom"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c", "d")])
+    assert fake.cancelled == ["job-1", "job-2", "job-3"]
+    assert "job job-1" in caplog.text and "No space left" in caplog.text
+
+
+def test_a_cancel_answer_that_is_not_text_does_not_stop_the_cancellations():
+    fake = FakeRunPod(lambda f, r: {"ok": False, "error": "boom"})
+    c = client(fake)
+
+    class Garbled(Response):
+        def read(self, n=-1):
+            return b"\xff\xfe<html>"
+    c._open = lambda req, timeout=None: Garbled({}) if req.full_url.endswith("/cancel/job-1") else fake(req, timeout)
+    with pytest.raises(GPUError, match="boom"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c")])
+    assert fake.cancelled == ["job-2"]
+    assert c.cancel("voice", "job-1") is False
+
+
+def test_a_finished_result_is_handed_over_when_its_ledger_line_cannot_be_written():
+    def journal(function, res):
+        raise OSError(28, "No space left on device")
+    fake = FakeRunPod(voice_output, steps=0)                     # every job has ended at the first look
+    delivered = []
+    with pytest.raises(OSError, match="No space left"):
+        client(fake, journal=journal).call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c")],
+                                                on_result=lambda i, res: delivered.append((i, res.job)))
+    assert delivered == [(0, "job-0"), (1, "job-1"), (2, "job-2")] and fake.cancelled == []
+
+
+def _done_at_the_last_look(fake, c):
+    """The jobs of `fake` stay unfinished for the polls and have ended when they are looked at before being cancelled."""
+    def opener(req, timeout=None):
+        if timeout == 15.0 and "/status/" in req.full_url:
+            for job in fake.jobs.values():
+                job["n"] = 10_000
+        return fake(req, timeout)
+    c._open = opener
+
+
+def test_a_result_found_at_the_last_look_is_returned_by_call(tmp_path):
+    fake = FakeRunPod(voice_output, steps=1000)
+    c = client(fake)
+    _done_at_the_last_look(fake, c)
+    assert len(gv.VoiceClient(c).design("d", "some text", seeds=[1, 2, 3], timeout_s=30)) == 3
+    assert fake.cancelled == []
+
+    fake = FakeRunPod(voice_output, steps=1000)                  # same when it is the polling that fails
+    c = client(fake)
+    job = c.submit("voice", {"segments": [{"text": "a"}]})
+    _done_at_the_last_look(fake, c)
+    fake.http_failures = rp_mod.POLL_ATTEMPTS
+    assert c.wait("voice", job).job == job and fake.cancelled == []
+
+
+@pytest.mark.parametrize("last, reason", [
+    ({"status": "FAILED", "error": "CUDA out of memory"}, "FAILED: CUDA out of memory"),
+    ({"status": "COMPLETED", "output": {"ok": False, "error": "bad reference"}}, "COMPLETED: bad reference"),
+    ({"status": "TIMED_OUT"}, "TIMED_OUT: no message"),
+])
+def test_a_job_that_ended_badly_at_the_last_look_is_not_called_cancelled(last, reason):
+    fake = FakeRunPod(voice_output, stuck=True)
+    c = client(fake)
+    c._open = lambda req, timeout=None: Response(last) if timeout == 15.0 else fake(req, timeout)
+    with pytest.raises(GPUError, match=f"not finished after 30 s.*it had ended in the meantime, {reason}$"):
+        c.call("voice", {"segments": [{"text": "a"}]}, timeout_s=30)
+    assert fake.cancelled == []
+
+
+def test_completed_siblings_are_delivered_after_every_cancellation():
+    def sometimes(f, r):
+        return {"ok": False, "error": "boom"} if r["segments"][0]["text"] == "bad" else voice_output(f, r)
+    fake = FakeRunPod(sometimes)
+    c = client(fake)
+    submit = c.submit
+
+    def quick(function, request):
+        job = submit(function, request)
+        fake.jobs[job]["n"] = 0 if request["segments"][0]["text"] == "slow" else 10       # the others end at once
+        return job
+    c.submit = quick
+    delivered = []
+
+    def on_result(i, res):
+        delivered.append((i, res.job, len(fake.cancelled)))
+        if i == 2:
+            raise OSError("disk full")
+    with pytest.raises(OSError, match="disk full"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("ok", "bad", "late", "slow")], on_result=on_result)
+    assert delivered == [(0, "job-0", 0), (2, "job-2", 1)]                 # job-3 was cancelled before job-2 was handed over
+    assert fake.cancelled == ["job-3"]
+
+
+def test_failed_cancellation_is_reported_and_charged_to_the_time_limit(caplog):
     journal = Journal()
     fake = FakeRunPod(voice_output)
     c = client(fake, journal=journal)
@@ -240,8 +475,9 @@ def test_polling_failure_cancels_the_job_and_journals_it():
     fake.http_failures, fake.failure_code = 99, 503          # the network goes down while polling
     with pytest.raises(GPUError, match="HTTP 503") as e:
         c.wait("voice", job)
-    assert e.value.job is None and journal.lines[0][1:3] == ("job-0", "CANCELLED")
-    # (the cancel request itself failed too: it is best effort, the error raised is the polling one)
+    assert e.value.job is None and journal.lines[0][1:4] == ("job-0", "CANCEL_FAILED", 900.0)
+    # (the cancel request itself failed too: the error raised is the polling one, the job left running is named in the log)
+    assert "job-0 could not be cancelled" in caplog.text
     assert len(journal.lines) == 1
 
 
@@ -309,6 +545,111 @@ def test_clone_defaults_to_english_and_batch_from_env(tmp_path, monkeypatch):
     assert list(fake.jobs.values())[1]["request"]["batch"] == 2
 
 
+def test_prefetched_takes_follow_the_batch_setting(tmp_path, monkeypatch):
+    fake, c = make()
+    write_reference(tmp_path)
+    prov = providers.GPUVoice(client=gv.VoiceClient(c), reference_dir=tmp_path)
+    prov.prefetch([("first block", 0), ("second block", 0)])
+    assert next(iter(fake.jobs.values()))["request"]["batch"] == 1         # setting unset: one take per text, one by one
+    monkeypatch.setenv("REELFORGE_VOICE_BATCH", "4")
+    prov.prefetch([("third block", 0), ("fourth block", 0)])
+    assert list(fake.jobs.values())[1]["request"]["batch"] == 4
+
+
+def test_a_bad_batch_setting_is_named_before_any_job(tmp_path, monkeypatch):
+    fake, c = make()
+    write_reference(tmp_path)
+    monkeypatch.setenv("REELFORGE_VOICE_BATCH", "six")
+    with pytest.raises(providers.ProviderError, match="REELFORGE_VOICE_BATCH must be an integer, not 'six'"):
+        providers.GPUVoice(client=gv.VoiceClient(c), reference_dir=tmp_path).prefetch([("one block", 0)])
+    assert not fake.jobs
+
+
+def test_paid_takes_survive_the_failure_of_another_job_of_the_call(tmp_path):
+    def sometimes(f, r):
+        return {"ok": False, "error": "boom"} if r["segments"][0]["text"].startswith("b") else voice_output(f, r)
+    write_reference(tmp_path)
+    # one job each (2000 characters at most per job), durations all different
+    texts = [" ".join([letter * 100] * words) for letter, words in (("g", 11), ("b", 12), ("l", 13))]
+    fake, c = make(sometimes)
+    reel = tmp_path / "reel"
+    prov = providers.GPUVoice(client=gv.VoiceClient(c), reference_dir=tmp_path, reel_dir=reel)
+    c._sleep = lambda s: [j.update(n=10) for j in fake.jobs.values()]      # the last job ends while the second one fails
+    with pytest.raises(providers.ProviderError, match="boom"):
+        prov.prefetch([(t, 0) for t in texts])
+    assert len(fake.jobs) == 3 and fake.cancelled == [] and len(list(reel.rglob("*.wav"))) == 2
+
+    fake2, c2 = make()                               # the next run buys the failed take only, each text finds its own take
+    again = providers.GPUVoice(client=gv.VoiceClient(c2), reference_dir=tmp_path, reel_dir=reel)
+    again.prefetch([(t, 0) for t in texts])
+    assert [j["request"]["segments"][0]["text"] for j in fake2.jobs.values()] == [texts[1]]
+    for t in texts:
+        x, sr = sf.read(io.BytesIO(again.synthesize(t)))
+        assert abs(len(x) / sr - len(t.split()) * 0.35) < 0.01
+
+
+def test_a_cut_take_is_still_refused_when_a_later_run_reads_it_back(tmp_path):
+    def capped(f, r):
+        out = voice_output(f, r)
+        out["segments"][0]["cap_reached"] = True
+        return out
+    write_reference(tmp_path)
+    fake, c = make(capped)
+    prov = providers.GPUVoice(client=gv.VoiceClient(c), reference_dir=tmp_path, reel_dir=tmp_path / "reel")
+    prov.prefetch([("one block", 0)])
+    again = providers.GPUVoice(client=gv.VoiceClient(c), reference_dir=tmp_path, reel_dir=tmp_path / "reel")
+    again.synthesize("one block")
+    assert "run-on" in (again.known_defect("one block", 0) or "") and len(fake.jobs) == 1
+
+
+def test_an_answer_with_a_missing_segment_delivers_no_take(tmp_path):
+    def short(f, r):
+        out = voice_output(f, r)
+        out["segments"] = out["segments"][1:]        # nothing says which segment is gone
+        return out
+    fake, c = make(short)
+    delivered = []
+    with pytest.raises(GPUError, match="1 takes returned for 2"):
+        gv.VoiceClient(c).clone([gv.Segment("one"), gv.Segment("two")], write_reference(tmp_path).ref,
+                                on_takes=lambda first, takes: delivered.append(first))
+    assert delivered == []
+
+
+def test_the_plan_estimate_covers_takes_generated_one_by_one():
+    seconds = 30 * 67.0 / 4                          # measured: 4 takes one by one in 67 s (docs/voice.md)
+    fixed = 2 * (rp_mod.COLD_START_S + rp_mod.IDLE_S)       # two workers
+    assert RunPodProvider.plan_estimate(3, 30) > rp_mod.estimate("?", fixed + seconds, factor=1.0)
+
+
+def test_the_estimate_before_a_call_grows_with_the_length_of_the_texts(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(costs, "check_gpu_budget", seen.append)
+    fake, c = make()
+    ref, vc = write_reference(tmp_path).ref, gv.VoiceClient(c)
+    vc.clone([gv.Segment("x" * 100, seed=i) for i in range(3)], ref)
+    vc.clone([gv.Segment("x" * 600, seed=i) for i in range(3)], ref)       # one job too, about 13 takes of 10 s
+    assert seen == [RunPodProvider.plan_estimate(1, 3), RunPodProvider.plan_estimate(1, 13)]
+    vc.design("d", "x" * 600, seeds=[1, 2, 3])
+    assert seen[2] == seen[1]
+
+
+def test_the_estimate_before_a_call_covers_what_the_ledger_writes_at_submission(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(costs, "check_gpu_budget", seen.append)
+    fake, c = make()
+    c._journal = costs.gpu_journal(None, "voice")
+    segments = [gv.Segment(letter * 1500) for letter in "abcdefghijkl"]        # one job each
+    submit, written = c.submit, []
+
+    def recorded(function, request):
+        job = submit(function, request)
+        written.append(costs.Ledger(costs.gpu_ledger_path()).lines()[-1]["cost_usd"])
+        return job
+    c.submit = recorded
+    gv.VoiceClient(c).clone(segments, write_reference(tmp_path).ref)
+    assert len(written) == 12 and seen[0] == pytest.approx(sum(written), abs=1e-4)
+
+
 def test_clone_flags_run_on_and_dropped_takes(tmp_path):
     def out(f, r):
         segs = voice_output(f, r)["segments"]
@@ -346,7 +687,7 @@ def test_design_sends_at_most_eight_seeds(tmp_path):
     fake, c = make()
     cands = gv.VoiceClient(c).design("A calm low voice.", "Some text to say.", seeds=list(range(12)))
     req = next(iter(fake.jobs.values()))["request"]
-    assert req["seeds"] == list(range(8)) and req["language"] == "en" and req["format"] == "wav"
+    assert req["seeds"] == list(range(8)) and req["language"] == "en" and req["format"] == "flac"
     assert req["description"] == "A calm low voice." and len(cands) == 8
     assert fake.jobs["job-0"]["function"] == "voice_design"
     assert gv.VoiceClient(c).design("d", "t")[0].seed == 0
@@ -465,6 +806,20 @@ def test_cli_graphql_error_redacts_the_key(monkeypatch):
     assert KEY not in str(e.value) and "rpa_" in str(e.value)
 
 
+def test_cli_never_prints_a_key_that_ends_with_a_carriage_return(monkeypatch):
+    monkeypatch.setenv("RUNPOD_API_KEY", KEY + "\r")
+
+    def send(req, timeout=None):
+        header = req.get_header("Authorization")
+        if "\r" in header:                                        # what http.client does: the value is shown escaped
+            raise ValueError(f"Invalid header value {header.encode()!r}")
+        raise OSError(f"proxy said {header}")
+    monkeypatch.setattr(rp_mod.urllib.request, "urlopen", send)
+    with pytest.raises(SystemExit) as e:
+        gpu_cli.main(["balance"])
+    assert KEY not in str(e.value) and "proxy said Bearer rpa_" in str(e.value)
+
+
 def test_cli_needs_a_key_for_balance():
     with pytest.raises(SystemExit, match="RUNPOD_API_KEY"):
         gpu_cli.main(["balance"])
@@ -554,6 +909,26 @@ def test_worker_lightens_oversized_responses_dropping_run_on_takes_first(worker,
     outs = [mk(5, False), mk(30, False), mk(9, False)]
     worker._lighten(outs)
     assert [o["audio_dropped"] for o in outs] == [False, True, False]
+
+
+def test_worker_caps_and_lightens_the_voice_design_response(worker, monkeypatch):
+    calls = []
+
+    class Model:
+        def generate_voice_design(self, **kw):
+            calls.append(kw)
+            seconds = 1 if len(calls) == 1 else 60          # the second candidate runs on
+            return [np.zeros(8000 * seconds, dtype=np.float32)], 8000
+
+    monkeypatch.setattr(worker, "_seed", lambda seed: None)                # no torch here
+    monkeypatch.setitem(worker._STATE, "design", Model())
+    monkeypatch.setattr(worker, "RESPONSE_MAX_BYTES", 1000)               # 1 s of silence fits, 60 s do not
+    text = "Some text to say."
+    r = worker.voice_design({"description": "A calm voice.", "text": text, "seeds": [1, 2], "format": "flac"})
+    assert r["ok"], r
+    assert [c["max_new_tokens"] for c in calls] == [worker.token_cap(text)] * 2
+    assert [c["cap_reached"] for c in r["candidates"]] == [False, True]
+    assert [c["audio_dropped"] for c in r["candidates"]] == [False, True] and r["candidates"][1]["audio_b64"] is None
 
 
 def test_worker_validates_requests_without_a_gpu(worker):
