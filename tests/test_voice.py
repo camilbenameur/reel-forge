@@ -228,6 +228,14 @@ def test_takes_paid_by_a_stopped_force_are_the_ones_used_next(made_script, refer
     assert not made_script.exists("voice", "pending")
 
 
+def test_forced_voice_asks_for_every_take_in_one_call(made_script, reference_voice, fake_voice, monkeypatch):
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    monkeypatch.setenv("REELFORGE_VOICE_BLOCK_MAX", "150")
+    assert len(voice.run(made_script, provider="gpu")["blocks"]) > 1
+    voice.run(made_script, provider="gpu", force=True)
+    assert len(fake_voice.jobs) == 2
+
+
 def test_reference_change_invalidates_cache(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.texts = spoken_blocks(made_script)
     voice.run(made_script, provider="gpu")

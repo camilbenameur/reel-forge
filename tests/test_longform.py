@@ -472,6 +472,58 @@ def test_forced_images_make_the_render_stale(root):
     assert not reel.is_fresh(out, manifest)
 
 
+class StoppedImages(PaidImages):
+    """Fails while it draws the picture number ``stop_at``, after having written the start of it."""
+
+    cost_usd = 0.0
+    stop_at = 0
+
+    def generate(self, prompt, out_png, *, width, height, seed):
+        StoppedImages.stop_at -= 1
+        if StoppedImages.stop_at == 0:
+            out_png.parent.mkdir(parents=True, exist_ok=True)
+            out_png.write_bytes(b"half")
+            raise KeyboardInterrupt
+        return super().generate(prompt, out_png, width=width, height=height, seed=seed)
+
+
+def test_picture_of_a_stopped_backend_is_not_reused(root):
+    reel = tiny_reel(root)
+    name = f"{__name__}:StoppedImages"
+    StoppedImages.stop_at = 2
+    with pytest.raises(KeyboardInterrupt):
+        images.run(reel, provider=name)
+    manifest = images.run(reel, provider=name)
+    assert all(reel.path(e["file"]).read_bytes().startswith(b"\x89PNG") for e in manifest.values())
+
+
+def test_stopped_forced_images_keep_every_paid_picture_in_the_manifest(root):
+    reel = tiny_reel(root)
+    name = f"{__name__}:StoppedImages"
+    StoppedImages.stop_at = 0
+    paid = images.run(reel, provider=name)
+    StoppedImages.stop_at = 2
+    with pytest.raises(KeyboardInterrupt):
+        images.run(reel, provider=name, force=True)
+    assert sorted(reel.read("images", "manifest.json")) == sorted(paid)
+
+
+def test_shots_sharing_a_prompt_get_a_picture_each(root):
+    reel = tiny_reel(root, edit(SMALL, lambda s: s["sections"][0]["shots"][1].update(
+        image_prompt=s["sections"][0]["shots"][0]["image_prompt"])))
+    manifest = images.run(reel)
+    assert len({e["file"] for e in manifest.values()}) == 3
+
+
+def test_kept_pictures_of_a_removed_shot_leave_the_manifest(root):
+    reel = tiny_reel(root, edit(SMALL, lambda s: s["sections"][1]["shots"].append(
+        {"narration": "One last shot, removed afterwards.", "image_prompt": "An empty chair"})))
+    images.run(reel, provider=f"{__name__}:PaidImages")
+    reel.write(SMALL, "script.json")
+    images.run(reel)
+    assert sorted(reel.read("images", "manifest.json")) == ["shot-001", "shot-002", "shot-003"]
+
+
 def test_images_style_is_appended_and_prompts_differ_per_shot(root):
     reel = tiny_reel(root)
     manifest = images.run(reel)
@@ -699,6 +751,26 @@ def test_full_pipeline_offline(root):
     stamp_before = reel.path("render.mp4").stat().st_mtime_ns
     run_pipeline(reel)
     assert reel.path("render.mp4").stat().st_mtime_ns == stamp_before
+
+
+def test_timeline_stopped_before_it_is_marked_is_built_again(root, monkeypatch):
+    reel = tiny_reel(root)
+    lf_voice.run(reel)
+    images.run(reel)
+    first = timeline.run(reel)
+    manifest = reel.read("images", "manifest.json")
+    other = {shot: {**entry, "file": f"images/other-{shot}.png"} for shot, entry in manifest.items()}
+    reel.write(other, "images", "manifest.json")
+
+    def stopped(*args):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(type(reel), "mark", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            timeline.run(reel)
+    reel.write(manifest, "images", "manifest.json")
+    assert timeline.run(reel) == first
 
 
 def test_render_only_redoes_changed_shots(root):
