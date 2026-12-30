@@ -33,8 +33,9 @@ DEFAULT_TEXT = ("Most people think making a short video is about the editing. It
                 "promise you make, and whether you keep it before the end.")
 _DESCRIPTION = re.compile(r"^\s*Description\s*:\s*(.+?)\s*$", re.I | re.M)
 _SEED = re.compile(r"^\s*Seed\s*:\s*(\d+)", re.I | re.M)
-# a note signed by hand: any line that opens with the label counts, whatever surrounds the hash (sha256sum adds the file name)
-_SHA256_LINE = re.compile(r"^\s*SHA-?256\b(.*)$", re.I | re.M)
+# a note is signed by hand too: a whole hash counts wherever it is (bare sha256sum output, mistyped label), and a line that
+# opens with the label shows that the note was meant to be signed
+_SHA256_LINE = re.compile(r"^\s*SHA-?256\b", re.I | re.M)
 _HASH = re.compile(r"\b[0-9a-f]{64}\b", re.I)
 Scorer = Callable[[Path, str], "float | None"]
 
@@ -54,20 +55,18 @@ def read_source(folder: Path) -> dict[str, str]:
 
 
 def describes_reference(folder: Path) -> str:
-    """Whether reference.source describes the current reference.wav. The SHA-256 lines written by ``design-voice`` decide (one
+    """Whether reference.source describes the current reference.wav. The SHA-256 hashes written by ``design-voice`` decide (one
     per candidate, as another one may be chosen by ear): a recording put in place of the invented voice is not invented.
-    "yes" or "no" (also without a note); "unsigned" for a note without a SHA-256 line: nothing ties it to the excerpt;
-    "unreadable" when no SHA-256 line holds a whole hash: the note was signed, but it cannot be checked."""
+    "yes" or "no" (also without a note); "unsigned" for a note without a hash or SHA-256 line: nothing ties it to the excerpt;
+    "unreadable" for a SHA-256 line but no whole hash: the note was signed, but it cannot be checked."""
     path = folder / "reference.source"
     if not path.is_file():
         return "no"
     # NUL bytes: a line appended by a shell that writes UTF-16 must still be found
-    lines = _SHA256_LINE.findall(path.read_text(encoding="utf-8", errors="replace").replace("\0", ""))
-    if not lines:
-        return "unsigned"
-    noted = [m.group().lower() for line in lines if (m := _HASH.search(line))]
+    text = path.read_text(encoding="utf-8", errors="replace").replace("\0", "")
+    noted = [h.lower() for h in _HASH.findall(text)]
     if not noted:
-        return "unreadable"
+        return "unreadable" if _SHA256_LINE.search(text) else "unsigned"
     wav = folder / "reference.wav"
     return "yes" if wav.is_file() and hashlib.sha256(wav.read_bytes()).hexdigest() in noted else "no"
 

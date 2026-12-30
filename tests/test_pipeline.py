@@ -232,6 +232,8 @@ def test_another_candidate_chosen_by_ear_is_still_invented(root, fake_voice):
 @pytest.mark.parametrize(("line", "kept"), [
     ("SHA-256: {hash}  reference.wav", "invented"),     # the whole sha256sum output
     ("SHA256: {hash}", "invented"),
+    ("{hash}  reference.wav", "invented"),              # the same, pasted without the label
+    ("SHA-265: {hash}", "invented"),                    # a mistyped label
     ("SHA-256: {short}", "unknown"),                    # a paste that lost a character: nothing is claimed
 ])
 def test_a_hand_written_hash_line_is_never_silently_ignored(reference_voice, line, kept):
