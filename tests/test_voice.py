@@ -267,6 +267,46 @@ def test_block_of_the_previous_text_is_not_reused_after_a_cut_off_choice(made_sc
     assert voice.run(made_script, provider="gpu")["blocks"][0]["duration"] > before + 1
 
 
+def lengthen_first_beat(reel):
+    before, script = script_mod.load(reel), script_mod.load(reel)
+    script["beats"][0]["text"] += " And this is some more text."
+    reel.write(script, "script.json")
+    return before
+
+
+def test_takes_of_a_stopped_run_are_not_taken_for_those_of_the_previous_text(made_script, reference_voice, fake_voice, monkeypatch):
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    before = voice.run(made_script, provider="gpu", takes=2)["blocks"][0]["duration"]
+    original = lengthen_first_beat(made_script)
+    with monkeypatch.context() as m:
+        fail_on(m, 2)
+        with pytest.raises(ReelError, match="network down"):
+            voice.run(made_script, provider="gpu", takes=2)
+    made_script.write(original, "script.json")
+    jobs = len(fake_voice.jobs)
+    assert voice.run(made_script, provider="gpu", takes=2)["blocks"][0]["duration"] == before
+    assert len(fake_voice.jobs) == jobs                         # the takes of the previous text were kept
+
+
+def test_take_written_before_a_stop_is_not_taken_for_the_previous_text(made_script, monkeypatch):
+    before = voice.run(made_script)["beats"][0]["duration"]
+    original = lengthen_first_beat(made_script)
+
+    write_json = voice.write_json
+
+    def killed_before_recording_it(path, obj):
+        if path.name == "cache.json" and "0" in obj:            # the entry of the take that has just been written
+            raise KeyboardInterrupt
+        write_json(path, obj)
+
+    with monkeypatch.context() as m:
+        m.setattr(voice, "write_json", killed_before_recording_it)
+        with pytest.raises(KeyboardInterrupt):
+            voice.run(made_script)
+    made_script.write(original, "script.json")
+    assert voice.run(made_script)["beats"][0]["duration"] == before
+
+
 def test_wer_refuses_bad_take(made_script, reference_voice, fake_voice, fake_whisper):
     from reelforge.recognition import Word
     fake_whisper.fixed = [Word("nonsense", 0, 1), Word("words", 1, 2)]

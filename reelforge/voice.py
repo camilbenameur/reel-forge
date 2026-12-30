@@ -247,7 +247,15 @@ def _block_takes(provider: VoiceProvider, reel: Reel, j: int, spoken: str, n: in
         if missing > 0:
             probe()
             attempt = max((p["attempt"] for p in takes), default=-1) + 1
-            k = max((p["k"] for p in takes), default=0) + 1
+            # a file the cache entry vouches for is never written over: the run may stop before the entry is replaced
+            vouched = {p["k"] for p in entry.get("takes", [])}
+
+            def free(k: int) -> int:
+                while k in vouched:
+                    k += 1
+                return k
+
+            k = free(max((p["k"] for p in takes), default=0) + 1)
             budget, refused = missing * ATTEMPTS_PER_TAKE, None
             while missing > 0 and budget > 0:
                 x, sr, info, words, w = _attempt(provider, spoken, attempt, language)
@@ -256,7 +264,7 @@ def _block_takes(provider: VoiceProvider, reel: Reel, j: int, spoken: str, n: in
                     audio.write(_take_file(reel, j, k), x, sr)
                     takes.append({"k": k, "attempt": attempt, "info": info, "words": _words_json(words), "score": None,
                                   "wer": None})
-                    k += 1
+                    k = free(k + 1)
                     missing -= 1
                 else:
                     log.warning("block %d: take refused (seed attempt %d): %s", j, attempt, info["defect"])
@@ -448,6 +456,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
             else:
                 probe()
                 x, sr, info, words = _take(prov, spoken, language)
+                if cache.pop(label, None):      # it vouches for the file about to be written over
+                    write_json(cache_path, cache)
                 audio.write(file, x, sr)
                 cache[label] = {"key": key, "info": info, "words": _words_json(words)}
                 write_json(cache_path, cache)
