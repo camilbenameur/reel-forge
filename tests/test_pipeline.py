@@ -258,6 +258,12 @@ def test_a_provenance_note_that_is_not_utf8_is_read(reference_voice):
     assert package.reference_kind() == "invented" and voice.reference_warning()
 
 
+def test_design_voice_replaces_a_voice_whose_note_is_not_utf8(reference_voice, fake_voice):
+    (reference_voice / "reference.source").write_bytes("Description: a calm voice, posée\n".encode("cp1252"))
+    report = design_voice.run(None, None, "5", force=True)
+    assert report["description"].startswith("a calm voice, pos")
+
+
 def test_design_voice_never_overwrites_a_reference_without_force(root, fake_voice):
     folder = root / "voice-reference"
     folder.mkdir()

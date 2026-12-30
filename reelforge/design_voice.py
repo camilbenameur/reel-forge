@@ -44,7 +44,7 @@ def read_source(folder: Path) -> dict[str, str]:
     path = folder / "reference.source"
     if not path.is_file():
         return {}
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8", errors="replace")
     out: dict[str, str] = {}
     if m := _DESCRIPTION.search(text):
         out["description"] = m.group(1)
