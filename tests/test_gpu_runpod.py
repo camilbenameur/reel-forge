@@ -367,6 +367,32 @@ def test_an_unreadable_error_body_does_not_stop_the_cancellations():
     assert c.cancel("voice", "job-1") is False
 
 
+def test_an_unwritable_line_does_not_stop_the_cancellations(caplog):
+    def journal(function, res):
+        if res.job == "job-1":
+            raise OSError(28, "No space left on device")
+    fake = FakeRunPod(lambda f, r: {"ok": False, "error": "boom"})
+    c = client(fake, journal=journal)
+    with pytest.raises(GPUError, match="boom"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c", "d")])
+    assert fake.cancelled == ["job-1", "job-2", "job-3"]
+    assert "job job-1" in caplog.text and "No space left" in caplog.text
+
+
+def test_a_cancel_answer_that_is_not_text_does_not_stop_the_cancellations():
+    fake = FakeRunPod(lambda f, r: {"ok": False, "error": "boom"})
+    c = client(fake)
+
+    class Garbled(Response):
+        def read(self, n=-1):
+            return b"\xff\xfe<html>"
+    c._open = lambda req, timeout=None: Garbled({}) if req.full_url.endswith("/cancel/job-1") else fake(req, timeout)
+    with pytest.raises(GPUError, match="boom"):
+        c.call_many("voice", [{"segments": [{"text": t}]} for t in ("a", "b", "c")])
+    assert fake.cancelled == ["job-2"]
+    assert c.cancel("voice", "job-1") is False
+
+
 def test_completed_siblings_are_delivered_after_every_cancellation():
     def sometimes(f, r):
         return {"ok": False, "error": "boom"} if r["segments"][0]["text"] == "bad" else voice_output(f, r)

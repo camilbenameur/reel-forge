@@ -123,7 +123,8 @@ class RunPodProvider:
                                 fixable=exc.code in (400, 401, 403, 404, 413, 422))
                 if exc.code not in TRANSIENT or (not safe_to_repeat and exc.code != 429):
                     raise last from None
-            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, json.JSONDecodeError,
+                    UnicodeDecodeError) as exc:
                 last = GPUError(f"RunPod unreachable ({type(exc).__name__}: {exc})")
                 if not safe_to_repeat and not self._never_created(exc):
                     raise last from None
@@ -305,7 +306,11 @@ class RunPodProvider:
             return results
         except BaseException:
             for j in jobs:                         # every cancellation first: the callback may be slow, or fail
-                self._abandon(function, j, t0)
+                try:
+                    self._abandon(function, j, t0)
+                except Exception as exc:           # a ledger line that fails must not leave the next jobs running
+                    log.warning("%s: job %s: cancelling or recording it failed (%s): check it in the RunPod console",
+                                function, j, secrets.redact(str(exc)))
             for i, j in enumerate(jobs):
                 late = self._late.pop(j, None)
                 if late is not None and on_result is not None:
