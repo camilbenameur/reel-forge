@@ -165,6 +165,23 @@ def test_wer_refuses_bad_take(made_script, reference_voice, fake_voice, fake_whi
     assert "WER" in rep["blocks"][0]["defect"]
 
 
+def test_refused_takes_are_redrawn_only_when_more_takes_are_asked(made_script, reference_voice, fake_voice, fake_whisper):
+    from reelforge.recognition import Word
+    fake_whisper.fixed = [Word("nonsense", 0, 1), Word("words", 1, 2)]
+
+    def drawn():
+        return {(s["text"], s["seed"]) for j in fake_voice.jobs.values() for s in j["request"]["segments"]}
+
+    for takes in (1, 2, 3):                                        # each run asks for more than the one before
+        before, jobs = drawn(), len(fake_voice.jobs)
+        assert voice.run(made_script, provider="gpu", takes=takes)["rejected_beats"]
+        assert drawn() - before
+        jobs = len(fake_voice.jobs)
+        for same_or_fewer in (takes, takes - 1 or 1):
+            voice.run(made_script, takes=same_or_fewer)
+        assert len(fake_voice.jobs) == jobs
+
+
 def test_missing_reference_and_key(made_script, root, monkeypatch):
     with pytest.raises(ReelError, match="reference"):
         voice.run(made_script, provider="gpu")
