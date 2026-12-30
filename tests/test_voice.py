@@ -103,6 +103,26 @@ def test_paid_blocks_survive_a_gpu_run_that_failed_halfway(made_script, referenc
     assert first not in [s["text"] for s in list(fake_voice.jobs.values())[-1]["request"]["segments"]]
 
 
+@pytest.mark.parametrize("takes, failing_call", [(1, 1), (2, 2)])       # nothing written yet / one take of the first block
+def test_a_gpu_run_that_paid_then_failed_is_not_followed_by_beeps(made_script, reference_voice, fake_voice, fake_whisper,
+                                                                  monkeypatch, takes, failing_call):
+    fake_whisper.texts = spoken_blocks(made_script)
+    attempt, calls = voice._attempt, []
+
+    def failing(*args):
+        calls.append(args)
+        if len(calls) == failing_call:
+            raise audio.AudioError("job failed")
+        return attempt(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(voice, "_attempt", failing)
+        with pytest.raises(ReelError, match="job failed"):
+            voice.run(made_script, provider="gpu", takes=takes)
+    assert made_script.ledger.total("gpu") > 0
+    assert voice.run(made_script, takes=takes)["provider"] == "gpu"   # what `continue` does, no provider named
+
+
 def test_reference_change_invalidates_cache(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.texts = spoken_blocks(made_script)
     voice.run(made_script, provider="gpu")

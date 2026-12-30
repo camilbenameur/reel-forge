@@ -68,6 +68,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
             log.info("voice: %d of %d shots to synthesise with %s", len(missing), len(plan), prov.name)
             if prov.probe_before_take:
                 log.info("voice: %s", prov.probe())
+                short_voice.remember_gpu(reel, prov)
         for i in range(0, len(missing), PREFETCH_GROUP):
             prov.prefetch([(p["text"], 0) for p in missing[i:i + PREFETCH_GROUP]])
             for p in missing[i:i + PREFETCH_GROUP]:
@@ -75,7 +76,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
                 audio.write(p["file"], x, sr)
                 cache[p["shot"]["id"]] = {"key": p["key"], "info": info}
                 write_json(cache_path, cache)          # a crash never loses a paid take
-                short_voice.remember_gpu(reel, prov)   # nor does a later run without a provider put beeps over it
         pieces, entries, t = [], [], 0.0
         for n, p in enumerate(plan):
             x, sr = audio.read(p["file"])

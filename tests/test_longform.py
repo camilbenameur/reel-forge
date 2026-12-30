@@ -220,6 +220,22 @@ def test_paid_takes_survive_a_gpu_run_that_failed_halfway(root, reference_voice,
     assert paid.read_bytes() == bought
 
 
+def test_a_long_gpu_run_that_paid_then_failed_is_not_followed_by_beeps(root, reference_voice, fake_voice, fake_whisper,
+                                                                       monkeypatch):
+    reel = tiny_reel(root, SMALL)
+
+    def failing(*args):
+        raise audio.AudioError("job failed")                    # the batch is paid, no take is on disk yet
+
+    with monkeypatch.context() as patch:
+        patch.setattr(voice, "_take", failing)
+        with pytest.raises(ReelError, match="job failed"):
+            lf_voice.run(reel, provider="gpu")
+    assert reel.ledger.total("gpu") > 0
+    fake_whisper.texts = [lf_voice.spoken(sh["narration"], "en") for sh in lf_script.shots(SMALL)]
+    assert lf_voice.run(reel)["provider"] == "gpu"              # no provider named
+
+
 def test_estimate_spends_nothing_and_never_refuses_the_stub(root, monkeypatch):
     reel = tiny_reel(root)
     reel.update_state(voice={"provider": "gpu"})

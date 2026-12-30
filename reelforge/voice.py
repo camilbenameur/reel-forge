@@ -318,21 +318,22 @@ def reference_warning() -> str | None:
 
 def step_provider(reel: Reel, requested: str | None, force: bool = False) -> str:
     """Provider of the voice step: the requested one, else REELFORGE_VOICE, else the one this reel was last voiced with (so that
-    ``continue`` keeps a GPU voice), else stub. Beeps never replace a GPU voice without ``force``."""
+    ``continue`` keeps a GPU voice, or a GPU run that failed), else stub. Beeps never replace a GPU voice without ``force``."""
     recorded = (reel.state.get("voice") or {}).get("provider")
     if requested or os.environ.get("REELFORGE_VOICE") or recorded not in config.VOICE_PROVIDERS:
         name = config.voice_provider(requested)
     else:
         name = recorded
     if name == "stub" and recorded == "gpu" and not force:
-        raise ReelError("voice: this reel has a GPU voice and the stub (chosen by an option or REELFORGE_VOICE) would replace it "
-                        "with beeps: use the gpu provider, or force the voice step to replace it")
+        raise ReelError("voice: this reel has a GPU voice (or a GPU run that failed) and the stub (chosen by an option or "
+                        "REELFORGE_VOICE) would replace it with beeps: use the gpu provider, or force the voice step to replace it")
     return name
 
 
 def remember_gpu(reel: Reel, provider: VoiceProvider) -> None:
-    """Called as soon as a take is on disk: if the run fails later, the next one that names no provider goes on with the GPU
-    instead of putting beeps in place of the takes already paid for."""
+    """Called once the provider has passed its probe, before the first paid request: however the run then fails (a refused take,
+    the daily cap, Ctrl-C), with or without a take on disk, the next one that names no provider goes on with the GPU instead of
+    putting beeps in place of what was asked and paid for."""
     recorded = reel.state.get("voice") or {}
     if provider.name == "gpu" and recorded.get("provider") != "gpu":
         reel.update_state(voice={**recorded, "provider": "gpu"})
@@ -383,6 +384,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
             nonlocal probed
             if prov.probe_before_take and not probed:
                 log.info("voice: %s", prov.probe())
+                remember_gpu(reel, prov)
                 probed = True
 
         cache_path = reel.path("voice", "cache.json")
@@ -391,7 +393,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         def record(j_: int, entry: dict) -> None:
             cache[f"block-{j_}"] = entry
             write_json(cache_path, cache)
-            remember_gpu(reel, prov)
 
         plan = []
         for j, group in enumerate(groups):
@@ -427,7 +428,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
                 audio.write(file, x, sr)
                 cache[label] = {"key": key, "info": info, "words": _words_json(words)}
                 write_json(cache_path, cache)
-                remember_gpu(reel, prov)
             x48 = audio.fade(audio.resample(x, sr, SAMPLE_RATE), SAMPLE_RATE)
             if j > 0:
                 pieces.append(audio.silence(pause, SAMPLE_RATE))
