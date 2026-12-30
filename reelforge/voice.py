@@ -359,19 +359,21 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         except config.ConfigError as exc:
             raise ReelError(f"voice: {exc}") from exc
 
-    # a run that stopped after it had started to replace takes is resumed with its own layout: those takes are paid for
-    stopped = reel.state.get("voice_unfinished") or {}
-    if force or stopped.get("fingerprint") != fingerprint:
-        stopped = {}
-    mode, block_max = layout(stopped.get("split") or prov.default_split,
-                             stopped.get("block_max") or config.DEFAULT_VOICE_BLOCK_MAX)
-    if not force and not rechoose and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
+    previous, kept = {}, {}
+    if not force and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
         previous = reel.read("voice", "takes.json")
-        # nothing asked (`continue` has no --split): the voice keeps the layout it was made with instead of being paid again
-        made_with = previous.get("split", mode)
-        asked, asked_max = layout(made_with, previous.get("block_max") or config.DEFAULT_VOICE_BLOCK_MAX)
-        same_layout = asked == made_with and previous.get("block_max", asked_max) == asked_max       # not in older reports
-        if n_takes <= previous.get("takes_requested", 1) and previous.get("fingerprint") == fingerprint and same_layout:
+    # nothing asked (`continue` has no --split, --takes says nothing of the blocks): the layout already paid for is kept,
+    # that of a run stopped after it had started to replace takes, else that of the up-to-date voice
+    stopped = reel.state.get("voice_unfinished") or {}
+    if not force and stopped.get("fingerprint") == fingerprint:
+        kept = stopped
+    elif previous.get("fingerprint") == fingerprint:
+        kept = previous
+    mode, block_max = layout(kept.get("split") or prov.default_split,
+                             kept.get("block_max") or config.DEFAULT_VOICE_BLOCK_MAX)
+    if previous and not rechoose and previous.get("fingerprint") == fingerprint:
+        same_layout = previous.get("split", mode) == mode and previous.get("block_max", block_max) == block_max  # not in older reports
+        if n_takes <= previous.get("takes_requested", 1) and same_layout:
             log.info("voice.wav is up to date: skipped")
             return previous
     script = load_validated(reel)

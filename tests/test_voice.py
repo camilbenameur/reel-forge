@@ -110,6 +110,17 @@ def test_voice_made_per_beat_is_not_paid_again(made_script, reference_voice, fak
     assert voice.run(made_script)["split"] == "beat" and len(fake_voice.jobs) == jobs
 
 
+def test_more_takes_keep_the_block_size_of_the_voice(made_script, reference_voice, fake_voice, monkeypatch):
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    with monkeypatch.context() as m:
+        m.setenv("REELFORGE_VOICE_BLOCK_MAX", "150")
+        first = voice.run(made_script, provider="gpu")
+    rep = voice.run(made_script, provider="gpu", takes=2)
+    assert rep["block_max"] == 150 and len(rep["blocks"]) == len(first["blocks"]) > 1
+    segments = sum(len(j["request"]["segments"]) for j in fake_voice.jobs.values())
+    assert segments == 2 * len(rep["blocks"])                   # one more take per block, none redone
+
+
 def test_forced_rechoose_keeps_the_paid_takes(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.texts = spoken_blocks(made_script)
     voice.run(made_script, provider="gpu", takes=2)
