@@ -332,12 +332,18 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
     if not force and not rechoose and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
         previous = reel.read("voice", "takes.json")
-        # a split (option or REELFORGE_VOICE_SPLIT) or a block size (REELFORGE_VOICE_BLOCK_MAX) asked for redoes the voice; without
-        # one, those of voice.wav are kept
+        # a split (--split) or a block size (REELFORGE_VOICE_BLOCK_MAX) asked for redoes the voice; without one, those of
+        # voice.wav are kept. REELFORGE_VOICE_SPLIT asks only when it has changed since voice.wav was made: a standing default
+        # must not undo a --split (a report that did not record the variable keeps its split)
         made_with, made_max = previous.get("split", prov.default_split), previous.get("block_max")
+        variable = config.voice_split_variable()
+        asked = split or (variable if variable != previous.get("split_variable", variable) else None)
         if (n_takes <= previous.get("takes_requested", 1) and previous.get("fingerprint") == fingerprint
-                and config.voice_split(split, made_with) == made_with
+                and (asked or made_with) == made_with
                 and (made_with == "beat" or config.voice_block_max(made_max) == made_max)):
+            if split and ("split_variable" not in previous or previous["split_variable"] != variable):
+                previous["split_variable"] = variable           # --split confirmed under this value: the next run keeps it
+                reel.write(previous, "voice", "takes.json")
             log.info("voice.wav is up to date: skipped")
             return previous
     script = load_validated(reel)
@@ -446,7 +452,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     except (ProviderError, audio.AudioError, media.MediaError, config.ConfigError, BudgetExceeded,
             recognition.RecognitionError) as exc:
         raise ReelError(f"voice: {exc}") from exc
-    report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "split": mode, "block_max": block_max,
+    report = {"provider": prov.name, "model": prov.model, "fingerprint": fingerprint, "split": mode,
+              "split_variable": config.voice_split_variable(), "block_max": block_max,
               "language": language, "takes_requested": n_takes, "pause_beats": PAUSE_BEATS_S if mode == "beat" else None,
               "pause_blocks": PAUSE_BLOCKS_S if mode == "continuous" else None, "duration": round(final_duration, 4),
               "raw_duration": round(t, 4), "lufs_target": LUFS, "sample_rate": SAMPLE_RATE,

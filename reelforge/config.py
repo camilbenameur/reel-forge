@@ -177,6 +177,11 @@ def voice_split(value: str | None = None, default: str = "beat") -> str:
     return name
 
 
+def voice_split_variable() -> str | None:
+    """REELFORGE_VOICE_SPLIT as it is set, normalised; None when it is empty."""
+    return (os.environ.get("REELFORGE_VOICE_SPLIT") or "").strip().lower() or None
+
+
 def voice_block_max(default: int | None = DEFAULT_VOICE_BLOCK_MAX) -> int | None:
     """Characters per block in continuous split: REELFORGE_VOICE_BLOCK_MAX, else ``default``."""
     raw = (os.environ.get("REELFORGE_VOICE_BLOCK_MAX") or "").strip()

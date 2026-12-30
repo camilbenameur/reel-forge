@@ -43,6 +43,34 @@ def test_a_change_of_split_redoes_the_voice(made_script, monkeypatch):
     assert voice.run(made_script)["split"] == "beat"
 
 
+def test_a_standing_split_variable_does_not_undo_a_split_option(made_script, monkeypatch):
+    monkeypatch.setenv("REELFORGE_VOICE_SPLIT", "continuous")
+    assert voice.run(made_script)["split"] == "continuous"
+    assert voice.run(made_script, split="beat")["split"] == "beat"
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    assert voice.run(made_script)["split"] == "beat"                        # `continue` has no --split option
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
+def test_a_split_option_that_changes_nothing_is_still_remembered(made_script, monkeypatch):
+    voice.run(made_script)
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    monkeypatch.setenv("REELFORGE_VOICE_SPLIT", "continuous")
+    voice.run(made_script, split="beat")
+    assert voice.run(made_script)["split"] == "beat"
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
+def test_a_voice_made_before_the_split_variable_was_recorded_is_kept(made_script, monkeypatch):
+    report = voice.run(made_script, split="continuous")
+    report.pop("split_variable", None)
+    made_script.write(report, "voice", "takes.json")
+    stamp = made_script.path("voice.wav").stat().st_mtime_ns
+    monkeypatch.setenv("REELFORGE_VOICE_SPLIT", "beat")
+    assert voice.run(made_script)["split"] == "continuous"
+    assert made_script.path("voice.wav").stat().st_mtime_ns == stamp
+
+
 def test_a_change_of_block_size_redoes_the_voice(made_script, monkeypatch):
     large = voice.run(made_script, split="continuous")
     monkeypatch.setenv("REELFORGE_VOICE_BLOCK_MAX", "50")
