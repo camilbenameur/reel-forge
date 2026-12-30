@@ -175,6 +175,24 @@ def paid_images(reel: Reel, script: dict[str, Any], previous: dict, redo: bool) 
                     "provider again (provider option or REELFORGE_IMAGES), or for stub to replace them with placeholders")
 
 
+def _own_keys(previous: dict, key_of) -> dict:
+    """Manifests written before shots sharing a prompt had keys of their own hold one key for several pictures: the next
+    pictures of a key are given the keys of the second, third... picture of the prompt, so that each one is found again."""
+    first: dict[str, str] = {}                          # key -> file of the first shot that has it
+    taken = {entry["key"] for entry in previous.values()}
+    owned = {}
+    for shot_id, entry in sorted(previous.items()):
+        prompt, key = entry.get("prompt"), entry["key"]
+        if first.setdefault(key, entry["file"]) != entry["file"] and key == key_of(prompt, 1):
+            n = 2
+            while key_of(prompt, n) in taken:
+                n += 1
+            entry = {**entry, "key": key_of(prompt, n)}
+            taken.add(entry["key"])
+        owned[shot_id] = entry
+    return owned
+
+
 def _keys_by_shot(previous: dict, prompts: dict[str, str], key_of) -> dict[str, str]:
     """Cache key of each shot, when shots share a prompt: the first of a prompt has the key of that prompt, the next ones have
     the keys of its second, third... picture. The old and the new list of prompts are aligned as a diff does it, so the pictures
@@ -220,7 +238,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
         if kept != previous:
             write_json(manifest_path, kept)
         return kept
-    by_key = {entry["key"]: entry for entry in previous.values()}
     manifest = {}
     flat = script_mod.shots(script)
     todo, wanted = [], []
@@ -235,9 +252,14 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
     def key_for(prompt: str, extra: str) -> str:
         return hashlib.sha256(f"{prov.fingerprint()}|{width}x{height}|{prompt}|{extra}".encode()).hexdigest()
 
-    keys = {} if isinstance(prov, FileImages) else _keys_by_shot(           # ``files`` pictures belong to their shot
-        previous, {shot["id"]: prompt for shot, prompt, _ in wanted},
-        lambda prompt, n: key_for(prompt, f"#{n}" if n > 1 else ""))
+    def key_of(prompt: str, n: int) -> str:                 # the n-th picture of one prompt
+        return key_for(prompt, f"#{n}" if n > 1 else "")
+
+    keys = {}
+    if not isinstance(prov, FileImages):                    # ``files`` pictures belong to their shot
+        previous = _own_keys(previous, key_of)
+        keys = _keys_by_shot(previous, {shot["id"]: prompt for shot, prompt, _ in wanted}, key_of)
+    by_key = {entry["key"]: entry for entry in previous.values()}
     for shot, prompt, extra in wanted:
         key = keys.get(shot["id"]) or key_for(prompt, extra)
         entry = previous.get(shot["id"], {}) if isinstance(prov, FileImages) else by_key.get(key, {})

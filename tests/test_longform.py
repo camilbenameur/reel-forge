@@ -5,6 +5,7 @@ tiny videos (a few seconds at a few frames per second) so that ffmpeg stays fast
 """
 
 import copy
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -747,6 +748,41 @@ def test_the_shot_left_of_two_with_the_same_prompt_keeps_its_own_picture(root, m
     reel.write(edit(script, lambda s: s["sections"][0]["shots"].pop(0)), "script.json")
     assert pictures(reel, images.run(reel, provider=provider)) == before[1:]
     assert len(PaidImages.made) == 3
+
+
+def as_an_earlier_version_left_them(reel, manifest):
+    """Pictures named after their shot, and one key per prompt: shots sharing a prompt hold the same key."""
+    old = {}
+    for shot_id, entry in manifest.items():
+        reel.path(entry["file"]).rename(reel.path("images", f"{shot_id}.png"))
+        key = hashlib.sha256(f"paid-1|320x180|{entry['prompt']}|".encode()).hexdigest()
+        old[shot_id] = {"key": key, "file": f"images/{shot_id}.png", "provider": "paid", "prompt": entry["prompt"]}
+    reel.write(old, "images", "manifest.json")
+
+
+@pytest.mark.parametrize("inserted", [False, True])
+def test_pictures_of_an_older_reel_with_a_repeated_prompt_are_not_bought_again(root, monkeypatch, inserted):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "3")
+    provider = f"{__name__}:PaidImages"
+
+    def same_prompt(s):
+        first, second = s["sections"][0]["shots"]
+        second["image_prompt"] = first["image_prompt"]
+
+    script = edit(SMALL, same_prompt)
+    reel = tiny_reel(root, script)
+    PaidImages.made.clear()
+    manifest = images.run(reel, provider=provider)
+    before = pictures(reel, manifest)
+    assert len(set(before)) == 3
+    as_an_earlier_version_left_them(reel, manifest)
+    if inserted:
+        new = {"narration": "A brand new shot goes here, at the start.", "image_prompt": "A blank page"}
+        reel.write(edit(script, lambda s: s["sections"][0]["shots"].insert(0, new)), "script.json")
+    for _ in range(2):                                          # the upgrade, then a later run
+        assert pictures(reel, images.run(reel, provider=provider))[inserted:] == before
+        assert len(PaidImages.made) == 3 + inserted
+    assert reel.ledger.total("images") == pytest.approx(1.5 + 0.5 * inserted)
 
 
 def test_images_keep_their_provider_when_none_is_given(root, monkeypatch):
