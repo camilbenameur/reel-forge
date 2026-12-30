@@ -187,7 +187,8 @@ class VoiceClient:
                 d["max_new_tokens"] = int(max_tokens)
             requests.append(d)
         if self.check_budget:           # before any job is sent: the whole call must fit under the daily cap
-            costs.check_gpu_budget(self.client.plan_estimate(len(requests), planned_takes([s.text for s in segments])))
+            planned = sum(planned_takes([s.text for s in g]) for g in groups)        # job by job, as written at submission
+            costs.check_gpu_budget(self.client.plan_estimate(len(requests), planned))
 
         def deliver(n: int, res: Result) -> None:
             done = _takes(res, "segments")

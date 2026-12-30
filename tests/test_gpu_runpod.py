@@ -606,6 +606,23 @@ def test_the_estimate_before_a_call_grows_with_the_length_of_the_texts(tmp_path,
     assert seen[2] == seen[1]
 
 
+def test_the_estimate_before_a_call_covers_what_the_ledger_writes_at_submission(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(costs, "check_gpu_budget", seen.append)
+    fake, c = make()
+    c._journal = costs.gpu_journal(None, "voice")
+    segments = [gv.Segment(letter * 1500) for letter in "abcdefghijkl"]        # one job each
+    submit, written = c.submit, []
+
+    def recorded(function, request):
+        job = submit(function, request)
+        written.append(costs.Ledger(costs.gpu_ledger_path()).lines()[-1]["cost_usd"])
+        return job
+    c.submit = recorded
+    gv.VoiceClient(c).clone(segments, write_reference(tmp_path).ref)
+    assert len(written) == 12 and seen[0] == pytest.approx(sum(written), abs=1e-4)
+
+
 def test_clone_flags_run_on_and_dropped_takes(tmp_path):
     def out(f, r):
         segs = voice_output(f, r)["segments"]

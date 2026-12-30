@@ -387,10 +387,10 @@ def estimate(gpu: str, compute_s: float, factor: float = BILLING_FACTOR) -> floa
 
 
 # Planning figures used to refuse a call BEFORE it is submitted (the daily cap must hold for the whole call, not only for what
-# is already spent). Each worker bills a cold start and idle time on top of the compute; the app runs 2 workers at most.
+# is already spent). A cold start and idle time are counted for EACH job, as the ledger counts them (`job_cost`, and the planned
+# cost written at submission): fewer in the estimate would let an accepted call take the ledger past the cap.
 COLD_START_S = 150.0
 IDLE_S = 90.0
-MAX_WORKERS = 2
 COMPUTE_S_PER_SEGMENT = 17.0         # measured on a 4090: 67 s for 4 takes of 10 s one by one (20 s batched), rounded up
 COMPUTE_S_PER_JOB = 10.0             # model warm-up inside a job
 
@@ -404,10 +404,9 @@ def job_cost(gpu: str, compute_s: float, queue_s: float = 0.0) -> float:
 
 
 def plan_estimate(jobs: int, segments: int = 0, gpu: str = "?") -> float:
-    """Conservative cost in USD of `jobs` jobs carrying `segments` segments in all: one cold start plus idle time per worker
-    that may start, plus the compute. Unknown card: the most expensive default rate."""
+    """Conservative cost in USD of `jobs` jobs carrying `segments` segments in all: one cold start plus idle time per job,
+    plus the compute. Unknown card: the most expensive default rate."""
     if jobs <= 0:
         return 0.0
-    workers = min(jobs, MAX_WORKERS)
-    seconds = workers * (COLD_START_S + IDLE_S) + jobs * COMPUTE_S_PER_JOB + max(segments, jobs) * COMPUTE_S_PER_SEGMENT
+    seconds = jobs * (COLD_START_S + IDLE_S + COMPUTE_S_PER_JOB) + max(segments, jobs) * COMPUTE_S_PER_SEGMENT
     return round(dollars_per_hour(gpu) * seconds / 3600.0, 5)
