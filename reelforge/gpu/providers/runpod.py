@@ -219,13 +219,13 @@ class RunPodProvider:
                     raise
         return res
 
-    def _abandon(self, function: str, job: str, start: float, status: str = "CANCELLED") -> str | None:
+    def _abandon(self, function: str, job: str, start: float, status: str = "CANCELLED") -> str:
         """Cancel a job that is still billing and journal a conservative estimate: the whole time since `start` at the
         card rate (unknown card: the default rate). If the cancellation fails, the job may run to its time limit: that is
-        what is journaled, and a warning gives its id. No-op for a job that already ended or was already abandoned. Returns the
-        state journaled by this call, if any."""
+        what is journaled, and a warning gives its id. No-op for a job that already ended or was already abandoned. Returns what
+        became of the job, in words for an error message ("" for the no-op)."""
         if job in self._settled:
-            return None
+            return ""
         try:
             last = self._http("GET", f"status/{job}", function, timeout=15.0, attempts=1)
         except GPUError:
@@ -237,7 +237,8 @@ class RunPodProvider:
                                round((last.get("executionTime") or 0) / 1000, 3), start)
             if last["status"] == "COMPLETED" and res.output.get("ok"):
                 self._late[job] = res
-            return last["status"]
+            reason = last.get("error") or res.output.get("error") or "no message"
+            return f"it had ended in the meantime, {last['status']}: {str(reason)[:600]}"
         cancelled = self.cancel(function, job)
         elapsed = round(max(0.0, self._clock() - start), 3)
         if not cancelled:
@@ -247,7 +248,7 @@ class RunPodProvider:
         # a job still in the queue has computed nothing: it can only have been billed a cold start
         queue_s, compute_s = (elapsed, 0.0) if cancelled and last.get("status") == "IN_QUEUE" else (0.0, elapsed)
         self._record(function, job, status, {"gpu": "?", "estimated_from_elapsed": True}, queue_s, compute_s, start)
-        return status
+        return "cancelled" if cancelled else "it could not be cancelled and may still be billing"
 
     def wait(self, function: str, job: str, *, timeout_s: float = 1800.0, t0: float | None = None) -> Result:
         start = self._clock() if t0 is None else t0
@@ -259,11 +260,9 @@ class RunPodProvider:
                 if status in FINAL:
                     break
                 if self._clock() - start > timeout_s:
-                    ended = self._abandon(function, job, start, "TIMED_OUT")
+                    outcome = self._abandon(function, job, start, "TIMED_OUT")
                     if job in self._late:          # it has ended well: paid for, hand it over
                         return self._late.pop(job)
-                    outcome = {"CANCEL_FAILED": "it could not be cancelled and may still be billing",
-                               "COMPLETED": "it completed in the meantime"}.get(ended, "cancelled")
                     raise GPUError(f"{function}: job {job} not finished after {timeout_s:.0f} s (last state {status}); "
                                    f"{outcome}", job=job)
                 self._sleep(step)

@@ -429,6 +429,20 @@ def test_a_result_found_at_the_last_look_is_returned_by_call(tmp_path):
     assert c.wait("voice", job).job == job and fake.cancelled == []
 
 
+@pytest.mark.parametrize("last, reason", [
+    ({"status": "FAILED", "error": "CUDA out of memory"}, "FAILED: CUDA out of memory"),
+    ({"status": "COMPLETED", "output": {"ok": False, "error": "bad reference"}}, "COMPLETED: bad reference"),
+    ({"status": "TIMED_OUT"}, "TIMED_OUT: no message"),
+])
+def test_a_job_that_ended_badly_at_the_last_look_is_not_called_cancelled(last, reason):
+    fake = FakeRunPod(voice_output, stuck=True)
+    c = client(fake)
+    c._open = lambda req, timeout=None: Response(last) if timeout == 15.0 else fake(req, timeout)
+    with pytest.raises(GPUError, match=f"not finished after 30 s.*it had ended in the meantime, {reason}$"):
+        c.call("voice", {"segments": [{"text": "a"}]}, timeout_s=30)
+    assert fake.cancelled == []
+
+
 def test_completed_siblings_are_delivered_after_every_cancellation():
     def sometimes(f, r):
         return {"ok": False, "error": "boom"} if r["segments"][0]["text"] == "bad" else voice_output(f, r)
