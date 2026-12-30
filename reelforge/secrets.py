@@ -94,12 +94,14 @@ def redact(text: str, environ: dict[str, str] | None = None) -> str:
     """Replace, in a text (error message, log line), every value of a sensitive variable by its masked form.
 
     The value without its surrounding whitespace is replaced too: an error message shows a trailing carriage return escaped,
-    so the raw value is not found in it. The same goes for a line break inside the value, hence its escaped form."""
+    so the raw value is not found in it. The same goes for a line break inside the value, hence its escaped forms: as text and, as
+    the HTTP library shows a header, as latin-1 bytes (they differ for an accented character)."""
     env = os.environ if environ is None else environ
     for name, value in env.items():
         if not is_sensitive(name):
             continue
-        for secret in (value, value.strip(), repr(value.strip())[1:-1]):
+        stripped = value.strip()
+        for secret in (value, stripped, repr(stripped)[1:-1], repr(stripped.encode("latin-1", "replace"))[2:-1]):
             if len(secret) >= 8:
                 text = text.replace(secret, mask(secret))
     return text
