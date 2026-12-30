@@ -588,6 +588,33 @@ def test_paid_takes_survive_the_failure_of_another_job_of_the_call(tmp_path):
         assert abs(len(x) / sr - len(t.split()) * 0.35) < 0.01
 
 
+def test_a_cut_take_is_still_refused_when_a_later_run_reads_it_back(tmp_path):
+    def capped(f, r):
+        out = voice_output(f, r)
+        out["segments"][0]["cap_reached"] = True
+        return out
+    write_reference(tmp_path)
+    fake, c = make(capped)
+    prov = providers.GPUVoice(client=gv.VoiceClient(c), reference_dir=tmp_path, reel_dir=tmp_path / "reel")
+    prov.prefetch([("one block", 0)])
+    again = providers.GPUVoice(client=gv.VoiceClient(c), reference_dir=tmp_path, reel_dir=tmp_path / "reel")
+    again.synthesize("one block")
+    assert "run-on" in (again.known_defect("one block", 0) or "") and len(fake.jobs) == 1
+
+
+def test_an_answer_with_a_missing_segment_delivers_no_take(tmp_path):
+    def short(f, r):
+        out = voice_output(f, r)
+        out["segments"] = out["segments"][1:]        # nothing says which segment is gone
+        return out
+    fake, c = make(short)
+    delivered = []
+    with pytest.raises(GPUError, match="1 takes returned for 2"):
+        gv.VoiceClient(c).clone([gv.Segment("one"), gv.Segment("two")], write_reference(tmp_path).ref,
+                                on_takes=lambda first, takes: delivered.append(first))
+    assert delivered == []
+
+
 def test_the_plan_estimate_covers_takes_generated_one_by_one():
     seconds = 30 * 67.0 / 4                          # measured: 4 takes one by one in 67 s (docs/voice.md)
     fixed = 2 * (rp_mod.COLD_START_S + rp_mod.IDLE_S)       # two workers

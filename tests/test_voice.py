@@ -181,3 +181,11 @@ def test_changing_the_batch_setting_does_not_buy_the_takes_again(made_script, re
     monkeypatch.setenv("REELFORGE_VOICE_BATCH", "4")
     voice.run(made_script, provider="gpu")
     assert len(fake_voice.jobs) == 1
+
+
+def test_force_drops_the_raw_takes_of_a_stopped_run(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    fake_whisper.texts = spoken_blocks(made_script)
+    _stopped_at_check(monkeypatch, fake_whisper, made_script)
+    paid = _bought(fake_voice)
+    voice.run(made_script, provider="gpu", force=True)
+    assert _bought(fake_voice) == 2 * paid
