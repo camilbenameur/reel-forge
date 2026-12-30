@@ -111,10 +111,13 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     description = (description or source.get("description") or DEFAULT_DESCRIPTION).strip()
     text_path = folder / "reference.txt"
     reusable = text is None and text_path.is_file()
+    reused = text_path.read_text(encoding="utf-8").strip() if reusable else None
     noted = source.get("language") if reusable else None
+    if noted is None and reused == DEFAULT_TEXT:            # a note older than its Language line: the built-in text is known
+        noted = "en"
     language = config.language(language or noted)
     if reusable and noted in (None, language):
-        text = text_path.read_text(encoding="utf-8")
+        text = reused
     text = (text or (DEFAULT_TEXT_FR if language == "fr" else DEFAULT_TEXT)).strip()
     seeds = seeds or list(DEFAULT_SEEDS)
     if client is None:

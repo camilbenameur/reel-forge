@@ -225,6 +225,17 @@ def test_design_voice_trusts_a_reference_text_of_unknown_language(root, fake_voi
     assert (job["request"]["language"], job["request"]["text"]) == ("fr", "This is the reference sentence.")
 
 
+def test_the_built_in_english_text_of_an_old_note_is_not_announced_as_french(root, fake_voice, monkeypatch):
+    design_voice.run("a calm voice", None, "5")
+    note = root / "voice-reference" / "reference.source"
+    note.write_text(note.read_text().replace("Language: en\n", ""))     # as written by an older version
+    monkeypatch.setenv("REELFORGE_LANGUAGE", "fr")
+    for _ in range(2):                                                  # the second run reads the note the first one wrote
+        design_voice.run(None, None, "6", force=True)
+        request = list(fake_voice.jobs.values())[-1]["request"]
+        assert (request["language"], request["text"]) == ("en", design_voice.DEFAULT_TEXT)
+
+
 def test_another_candidate_chosen_by_ear_is_still_invented(root, fake_voice):
     fake_voice.output = lambda function, request: {
         "ok": True, "candidates": [_segment({"seed": g}, 1.0 + g) for g in request["seeds"]]}

@@ -34,9 +34,10 @@ Invent a voice (no person cloned):
     python -m reelforge design-voice --language fr         # language of the text
     python -m reelforge design-voice --force               # replace; old files go to previous/
 
-Without `--text`, the text of `reference.txt` is read again, in the language noted in `reference.source` (`Language:` line); with
-another `--language` the built-in text is read instead. A text whose language is not noted (`--text`, or a `reference.source`
-written by hand or by an older version) is announced in `--language`, else in `REELFORGE_LANGUAGE`.
+Without `--text`, the text of `reference.txt` is read again, in the language noted in `reference.source` (`Language:`
+line); with another `--language` the built-in text is read instead. A text whose language is not noted (`--text`, or a
+`reference.source` written by hand or by an older version) is announced in `--language`, else in `REELFORGE_LANGUAGE`.
+The built-in English text is known to be English.
 
 Candidates are written to `voice-reference/candidates/`; the best-scoring one becomes the reference. Judge them by ear: to keep
 another one, copy it over `voice-reference/reference.wav` (the text is the same).
