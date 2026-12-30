@@ -229,6 +229,30 @@ def test_another_candidate_chosen_by_ear_is_still_invented(root, fake_voice):
         assert package.reference_kind() == "invented" and voice.reference_warning()
 
 
+@pytest.mark.parametrize(("line", "kept"), [
+    ("SHA-256: {hash}  reference.wav", "invented"),     # the whole sha256sum output
+    ("SHA256: {hash}", "invented"),
+    ("SHA-256: {short}", "unknown"),                    # a paste that lost a character: nothing is claimed
+])
+def test_a_hand_written_hash_line_is_never_silently_ignored(reference_voice, line, kept):
+    excerpt = reference_voice / "reference.wav"
+    digest = hashlib.sha256(excerpt.read_bytes()).hexdigest()
+    (reference_voice / "reference.source").write_text(f"INVENTED VOICE\n{line.format(hash=digest, short=digest[:-1])}\n")
+    assert package.reference_kind() == kept
+    excerpt.write_bytes(b"RIFFrecording of a person")
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
+    (reference_voice / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    assert package.reference_kind() == ("unknown" if "short" in line else "cloned")
+
+
+def test_a_hash_line_appended_in_utf16_is_read(reference_voice):
+    excerpt = reference_voice / "reference.wav"
+    line = f"SHA-256: {hashlib.sha256(excerpt.read_bytes()).hexdigest()}\r\n"
+    (reference_voice / "reference.source").write_bytes(b"INVENTED VOICE\n" + line.encode("utf-16-le"))     # PowerShell >>
+    excerpt.write_bytes(b"RIFFrecording of a person")
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
+
+
 def test_a_provenance_note_that_is_not_utf8_is_read(reference_voice):
     (reference_voice / "reference.source").write_bytes("Voix inventée par une IA\n".encode("cp1252"))
     assert package.reference_kind() == "invented" and voice.reference_warning()

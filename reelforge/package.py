@@ -48,17 +48,15 @@ def reference_kind() -> str:
     "invented" (reference.source describes this excerpt: a voice created by AI), "cloned" (reference.consent: the publisher
     recorded the consent of the person) or "unknown" (no excerpt, or an excerpt with no provenance file: nothing is claimed
     about it). A reference.source without a SHA-256 is trusted alone; next to a reference.consent the two contradict each
-    other: "unknown"."""
+    other: "unknown". A SHA-256 line that cannot be read is "unknown" too."""
     folder = config.paths().voice_reference
     if not (folder / "reference.wav").is_file():
         return "unknown"
     consent = (folder / "reference.consent").is_file()
     described = describes_reference(folder)
-    if described is None:
-        return "unknown" if consent else "invented"
-    if described:
+    if described == "yes" or (described == "unsigned" and not consent):
         return "invented"
-    return "cloned" if consent else "unknown"
+    return "cloned" if consent and described == "no" else "unknown"
 
 
 def disclosure(language: str = "en", kind: str | None = None) -> str:
