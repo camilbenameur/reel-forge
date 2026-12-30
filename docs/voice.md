@@ -60,7 +60,8 @@ counted).
   is kept (lowest word error rate, then highest score). `--rechoose` re-scores cached takes without any GPU call.
 - Every take is checked: silence, duration against word count, silence in the middle, faster-whisper word error rate. A refused
   take is redone with another seed, up to 4 attempts.
-- Takes are cached under provider, model, reference fingerprint, settings and text.
+- Takes are cached under provider, model, reference fingerprint, settings and text. The takes a stopped run has already paid
+  for wait in `voice/pending/` and are used by the next run, `--force` included; delete that folder to drop them.
 
 ## Costs
 

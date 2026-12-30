@@ -429,13 +429,15 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
                          "file": reel.path("voice", f"block-{j:02d}.wav" if mode == "continuous" else f"beat-{group[0]:02d}.wav"),
                          "key": f"{fingerprint}|{spoken}"})
         # all takes leave together (one GPU call: a batch is much faster than takes one by one)
-        if force:
-            prov.discard_pending()
         requests = _requests_to_prefetch(plan, {} if force else cache, reel, multi, n_takes, rechoose)
         if requests:
             probe()
             prov.prefetch(requests)
             unfinished()                        # not before: a run that wrote and paid nothing leaves the voice as it was
+            if force and prov.keeps_takes:      # paid and on disk: they replace the old takes even if this run stops here
+                for b in plan:
+                    cache.pop(b["label"], None)
+                write_json(cache_path, cache)
         from .align import beat_boundaries
         beat_entries, blocks, pieces, t = [], [], [], 0.0
         for b in plan:

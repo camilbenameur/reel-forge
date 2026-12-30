@@ -77,6 +77,7 @@ class VoiceProvider:
     default_split = "beat"         # ``continuous`` for a voice that holds prosody over a block
     multi_take = False             # True: can produce N takes of one block (best of N)
     probe_before_take = False      # True: voice.py calls probe() before the first real synthesis
+    keeps_takes = False            # True: what prefetch() received stays on disk until discard_pending()
     model: str | None = None       # voice model name (report)
 
     def synthesize(self, text: str, attempt: int = 0) -> bytes:
@@ -149,6 +150,7 @@ class GPUVoice(VoiceProvider):
     default_split = "continuous"
     multi_take = True
     probe_before_take = True
+    keeps_takes = True
 
     def __init__(self, language: str = "en", *, reference_dir: Path | None = None, reel_dir: Path | None = None,
                  client=None, reference=None):

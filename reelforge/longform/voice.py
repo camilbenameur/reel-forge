@@ -68,11 +68,13 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
             return previous
     script = script_mod.load_validated(reel)
     flat = script_mod.shots(script)
-    if force:
-        prov.discard_pending()
     try:
         cache_path = reel.path("voice", "shots", "cache.json")
         cache = _load_cache(cache_path)
+
+        def save() -> None:
+            write_json(cache_path, {e["file"].removesuffix(".wav"): e for e in cache.values()})
+
         plan = []
         for shot in flat:
             text = spoken(shot["narration"], language)
@@ -86,13 +88,16 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
         for i in range(0, len(missing), PREFETCH_GROUP):
             prov.prefetch([(p["text"], 0) for p in missing[i:i + PREFETCH_GROUP]])
             reel.invalidate(output)          # not before: a run that wrote and paid nothing leaves the voice as it was
+            if force and prov.keeps_takes:   # paid and on disk: they replace the old takes even if this run stops here
+                for p in missing[i:i + PREFETCH_GROUP]:
+                    cache.pop(p["key"], None)
+                save()
             for p in missing[i:i + PREFETCH_GROUP]:
                 x, sr, info, _ = short_voice._take(prov, p["text"], language)
                 name = _take_name(p["key"])
                 audio.write(reel.path("voice", "shots", f"{name}.wav"), x, sr)
                 cache[p["key"]] = {"key": p["key"], "file": f"{name}.wav", "info": info}
-                # a crash never loses a paid take
-                write_json(cache_path, {e["file"].removesuffix(".wav"): e for e in cache.values()})
+                save()                       # a crash never loses a paid take
         pieces, entries, t = [], [], 0.0
         for n, p in enumerate(plan):
             x, sr = audio.read(reel.path("voice", "shots", cache[p["key"]]["file"]))

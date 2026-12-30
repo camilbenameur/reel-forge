@@ -279,6 +279,32 @@ def test_voice_failed_force_keeps_the_other_takes_and_is_resumed(root, synth_cal
     assert len(synth_calls) == 4 and reel.is_fresh(reel.path("voice.wav"), reel.path("script.json"))
 
 
+@pytest.mark.parametrize("forced_again", [False, True])
+def test_long_takes_paid_by_a_stopped_force_are_the_ones_used_next(root, reference_voice, fake_voice, monkeypatch, forced_again):
+    from reelforge.testing import voice_output
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    reel = tiny_reel(root)
+    lf_voice.run(reel, provider="gpu")
+    old = {f.name: f.read_bytes() for f in reel.path("voice", "shots").glob("*.wav")}
+
+    def longer(function, request):
+        return voice_output(function, {**request, "segments": [{**s, "text": s["text"] + " more"}
+                                                              for s in request["segments"]]})
+
+    def stopped(*args):
+        raise providers.ProviderError("network down")
+
+    fake_voice.output = longer
+    with monkeypatch.context() as m:
+        m.setattr(lf_voice.short_voice, "_take", stopped)
+        with pytest.raises(ReelError, match="network down"):
+            lf_voice.run(reel, provider="gpu", force=True)
+    lf_voice.run(reel, provider="gpu", force=forced_again)
+    assert len(fake_voice.jobs) == 2                            # nothing paid twice
+    assert len(old) == 3 and all(reel.path("voice", "shots", name).read_bytes() != data for name, data in old.items())
+    assert not reel.exists("voice", "pending")
+
+
 def test_long_voice_without_provider_keeps_the_gpu_voice(root, reference_voice, fake_voice, fake_whisper):
     reel = tiny_reel(root)
     fake_whisper.texts = [lf_voice.spoken(sh["narration"], "en") for sh in lf_script.shots(SMALL)]

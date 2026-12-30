@@ -190,6 +190,44 @@ def test_failed_force_keeps_the_takes_not_redone_yet(made_script, monkeypatch):
     assert len(calls) == 3                                      # only the beat that failed
 
 
+def other_sound(function, request):
+    """The same durations as ``voice_output``, another sound: tells the takes of a second generation from the first ones."""
+    import base64
+    import io
+
+    import numpy as np
+    import soundfile as sf
+
+    from reelforge.testing import voice_output
+    out = voice_output(function, request)
+    for s in out["segments"]:
+        buf = io.BytesIO()
+        t = np.arange(int(s["duration_s"] * 24000))
+        sf.write(buf, 0.1 * np.sin(t / 5.0), 24000, format="FLAC", subtype="PCM_16")
+        s["audio_b64"] = base64.b64encode(buf.getvalue()).decode()
+    return out
+
+
+@pytest.mark.parametrize("forced_again", [False, True])
+def test_takes_paid_by_a_stopped_force_are_the_ones_used_next(made_script, reference_voice, fake_voice, monkeypatch,
+                                                              forced_again):
+    monkeypatch.setattr(providers.GPUVoice, "whisper_check", False)
+    monkeypatch.setenv("REELFORGE_VOICE_BLOCK_MAX", "150")
+    blocks = len(voice.run(made_script, provider="gpu")["blocks"])
+    files = [made_script.path("voice", f"block-{j:02d}.wav") for j in range(blocks)]
+    old = [f.read_bytes() for f in files]
+    fake_voice.output = other_sound
+    with monkeypatch.context() as m:
+        fail_on(m, 2)
+        with pytest.raises(ReelError, match="network down"):
+            voice.run(made_script, provider="gpu", force=True)
+    jobs = len(fake_voice.jobs)
+    voice.run(made_script, provider="gpu", force=forced_again)
+    assert len(fake_voice.jobs) == jobs                         # nothing paid twice
+    assert blocks > 1 and all(f.read_bytes() != before for f, before in zip(files, old))
+    assert not made_script.exists("voice", "pending")
+
+
 def test_reference_change_invalidates_cache(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.texts = spoken_blocks(made_script)
     voice.run(made_script, provider="gpu")
