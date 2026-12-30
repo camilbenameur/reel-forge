@@ -6,7 +6,7 @@ measured and the picture needs no speech recognition to follow the voice.
 
 Takes are cached in ``voice/shots/`` under a key made of the provider fingerprint and the spoken text: running the step again
 never pays twice for a shot whose text did not change. All the missing takes of a run leave to the provider together
-(``prefetch``, in groups of ``PREFETCH_GROUP``), which is how the GPU provider batches them.
+(``prefetch``, in groups of ``PREFETCH_GROUP``); the GPU generates them one by one unless ``REELFORGE_VOICE_BATCH`` is set.
 """
 
 from __future__ import annotations
@@ -46,6 +46,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
         prov = choose(provider, language=language, reel_dir=reel.folder)
     except ProviderError as exc:
         raise ReelError(f"voice: {exc}") from exc
+    if force:
+        prov.forget()
     settings = prov.settings()
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
     if not force and reel.is_fresh(output, reel.path("script.json")) and takes_path.exists():
@@ -75,7 +77,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
                 x, sr, info, _ = short_voice._take(prov, p["text"], language)
                 audio.write(p["file"], x, sr)
                 cache[p["shot"]["id"]] = {"key": p["key"], "info": info}
-                write_json(cache_path, cache)          # a crash never loses a paid take
+                write_json(cache_path, cache)
         pieces, entries, t = [], [], 0.0
         for n, p in enumerate(plan):
             x, sr = audio.read(p["file"])
@@ -99,6 +101,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
               "rejected_shots": [e["id"] for e in entries if not e["ok"]], "shots": entries}
     reel.write(report, "voice", "takes.json")
     reel.mark(output, reel.path("script.json"))
+    # every shot is recorded: its raw copies are no longer needed to resume
+    prov.release([(p["text"], a) for p in plan for a in range(cache[p["shot"]["id"]]["info"].get("attempts", 1))])
     reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_shots": report["rejected_shots"]})
     return report
 

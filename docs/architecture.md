@@ -79,9 +79,12 @@ imported only when selected; an unknown name raises a fixable `GPUError` listing
 ## Costs
 
 Two append-only JSON-lines ledgers: the reel's `costs.jsonl` (per step) and the machine-wide
-`~/.config/reelforge/gpu-spend.jsonl` (`REELFORGE_GPU_LEDGER`), which carries the daily cap. GPU costs are estimates: compute
-time x card rate x the provider's billing factor (1.9 measured for the bundled adapter; `GPUProvider.estimate_cost`). The real bill is read with
-`python -m reelforge gpu balance`.
+`~/.config/reelforge/gpu-spend.jsonl` (`REELFORGE_GPU_LEDGER`), which carries the daily cap. The latter gets a `gpu-submitted`
+line with the planned cost when a job is submitted, then a `gpu` line when it ends, which replaces the first in every total.
+
+GPU costs are estimates (`GPUProvider.estimate_cost`). The bundled adapter prices compute, cold start (at most 150 s of the time
+spent in the queue) and idle time (90 s) at the card rate, and never less than 1.9 x the compute alone (measured). The real bill
+is read with `python -m reelforge gpu balance`.
 
 ## Tests
 

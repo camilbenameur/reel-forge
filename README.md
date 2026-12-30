@@ -143,16 +143,19 @@ Measured numbers (RunPod adapter, serverless, 2026-11-18):
 **Adding a provider.** Write a class with the methods of `GPUProvider` in `reelforge/gpu/providers/<name>.py` (the `call` and
 `call_many` helpers, the cancel-on-failure and journal-once guarantees are documented in `base.py`; the RunPod adapter is the
 reference), give it a `name`, a static `credentials_problem()` returning `None` or a fix-it message, a static
-`estimate_cost(gpu, compute_s)` and `plan_estimate` so the daily cap keeps working. The class is created as
-`Class(journal=...)`, where `journal(function, result)` is to be called once for every job that ends, and as `Class()` by
-`gpu status | balance`. Register it in `reelforge/gpu/registry.py` (`register("<name>", "module:Class")` or an entry of the
-built-in table), then select it with `REELFORGE_GPU_PROVIDER=<name>`. Test it with HTTP doubles, never a real account:
+`estimate_cost(gpu, compute_s, queue_s=0.0)` and `plan_estimate` so the daily cap keeps working. The class is created as
+`Class(journal=...)`, where `journal(function, result)` is to be called once for every job that ends (and its `submitted`
+attribute, when it has one, for every job submitted), and as `Class()` by `gpu status | balance`. `call_many` must accept
+`on_result` and call it for each successful result, even when the call then raises. Register it in
+`reelforge/gpu/registry.py` (`register("<name>", "module:Class")` or an entry of the built-in table), then select it with
+`REELFORGE_GPU_PROVIDER=<name>`. Test it with HTTP doubles, never a real account:
 `reelforge/gpu/providers/runpod_fake.py` shows the pattern.
 
-The client uses only the standard library, cancels jobs on timeout, polling failure or Ctrl-C, retries transient errors, and
-bounds job size. Every finished job is logged to the reel's `costs.jsonl` and to a machine-wide ledger
-(`~/.config/reelforge/gpu-spend.jsonl`) that carries the daily cap: a call is refused before submission if its conservative
-estimate would pass `REELFORGE_GPU_DAILY_CAP`.
+The client uses only the standard library, cancels jobs on timeout, polling failure, Ctrl-C or SIGTERM (a warning names a job
+that could not be cancelled), retries transient errors, and bounds job size. Every finished job is logged to the reel's
+`costs.jsonl` and to a machine-wide ledger (`~/.config/reelforge/gpu-spend.jsonl`) that carries the daily cap: a call is refused
+before submission if its conservative estimate would pass `REELFORGE_GPU_DAILY_CAP`. That ledger also gets each job as soon as it
+is submitted, so a job left behind by a killed process counts in the cap and is listed by `gpu costs`.
 
 ## Commands
 

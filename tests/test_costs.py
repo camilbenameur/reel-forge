@@ -58,12 +58,21 @@ def test_billing_factor_and_pricing():
     assert pricing.estimate("NVIDIA RTX A4500", 3600, factor=1.0) == 0.58
 
 
+def test_a_short_isolated_job_is_charged_its_cold_start_and_idle_time():
+    provider = pricing.RunPodProvider
+    assert provider.estimate_cost("NVIDIA RTX A4500", 10.0, 150.0) == round(0.58 * (10 + 150 + 90) / 3600, 5)
+    # waiting behind other jobs is not billed: one cold start at most
+    assert provider.estimate_cost("NVIDIA RTX A4500", 10.0, 1500.0) == provider.estimate_cost("NVIDIA RTX A4500", 10.0, 150.0)
+    # long job: the measured billing factor stays the floor
+    assert provider.estimate_cost("NVIDIA RTX A4500", 3600.0, 0.0) == pricing.estimate("NVIDIA RTX A4500", 3600.0)
+
+
 def test_gpu_journal_writes_both_ledgers_without_secrets(tmp_path, monkeypatch):
     monkeypatch.setenv("REELFORGE_GPU_LEDGER", str(tmp_path / "machine.jsonl"))
     reel = costs.Ledger(tmp_path / "reel" / "costs.jsonl")
     res = Result(output={"gpu": "NVIDIA RTX A4500"}, job="job-1", queue_s=1.5, compute_s=36.0, total_s=40.0, function="voice")
     costs.gpu_journal(reel, "voice")("voice", res)
-    expected = pricing.estimate("NVIDIA RTX A4500", 36.0)
+    expected = pricing.job_cost("NVIDIA RTX A4500", 36.0, 1.5)
     for led in (reel, costs.Ledger(tmp_path / "machine.jsonl")):
         (line,) = led.lines()
         assert line["type"] == "gpu" and line["step"] == "voice" and line["cost_usd"] == expected

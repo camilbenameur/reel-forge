@@ -40,14 +40,18 @@ def cost_report(days: int) -> int:
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
     per_day: dict[str, float] = defaultdict(float)
     per_function: dict[str, float] = defaultdict(float)
-    for line in costs.Ledger(costs.gpu_ledger_path()).lines():
-        if line.get("ts", "") >= since:
-            per_day[line["ts"][:10]] += line.get("cost_usd", 0)
-            per_function[line.get("function", "?")] += line.get("cost_usd", 0)
+    lines = [line for line in costs.gpu_lines() if line.get("ts", "") >= since]
+    for line in lines:
+        per_day[line["ts"][:10]] += line.get("cost_usd", 0)
+        per_function[line.get("function", "?")] += line.get("cost_usd", 0)
     for day in sorted(per_day):
         print(f"{day}  {per_day[day]:.4f} USD")
     for fn, cost in sorted(per_function.items(), key=lambda x: -x[1]):
         print(f"  {fn:<14} {cost:.4f} USD")
+    for line in lines:
+        if line.get("type") == costs.GPU_SUBMITTED:
+            print(f"  job {line.get('job')} ({line.get('function', '?')}, {line['ts']}): no end recorded, planned cost counted; "
+                  "still running, or left by a killed process (check the provider console)")
     return 0
 
 

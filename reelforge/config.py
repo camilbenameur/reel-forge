@@ -17,7 +17,7 @@ Environment variables (all optional):
     REELFORGE_VOICE_SPLIT          continuous | beat (default: the provider's own: continuous for gpu, beat for stub)
     REELFORGE_VOICE_BLOCK_MAX      characters per voice block in continuous mode (default 600)
     REELFORGE_VOICE_TAKES          valid takes kept per block, best one retained (default 1; 3 or 4 on the GPU)
-    REELFORGE_VOICE_BATCH          takes generated in the same pass on the card (default 6)
+    REELFORGE_VOICE_BATCH          takes generated in the same pass on the card (unset: as many as takes per text)
     REELFORGE_VOICE_TEMPERATURE / REELFORGE_VOICE_TOP_P    sampling settings of the cloned voice (default: the model's)
     REELFORGE_WHISPER_MODEL        faster-whisper model used for alignment (default small)
     REELFORGE_RENDER_CONCURRENCY   browser tabs used by the render (default 2)

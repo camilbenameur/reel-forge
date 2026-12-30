@@ -47,10 +47,13 @@ another one, copy it over `voice-reference/reference.wav` (the text is the same)
 
 `workers/voice/app.py` defines the serverless app `reelforge-voice` (written for the bundled provider adapter, SDK 2, `@app.queue`):
 
-- `voice`: cloning. Takes several texts and several takes of the same text in one request and generates them in one batched
-  pass. The token cap is proportional to the text length; a take that hits the cap without an end token is flagged
-  `cap_reached` and refused by the pipeline. The response is capped at about 9 MB (audio of capped takes is dropped first).
-- `voice_design`: invents a voice from a text description (Qwen3-TTS VoiceDesign).
+- `voice`: cloning. Takes several texts and several takes of the same text in one request and generates them in passes of
+  `batch` segments (`REELFORGE_VOICE_BATCH`; unset, the number of takes per text, so one by one by default; changing it
+  does not redo takes already made, `voice --force` does). The token cap is
+  proportional to the text length; a take that hits the cap without an end token is flagged `cap_reached` and refused by the
+  pipeline. The response is capped at about 9 MB (audio of capped takes is dropped first).
+- `voice_design`: invents a voice from a text description (Qwen3-TTS VoiceDesign), one candidate per seed, with the same token
+  cap and response limit; `design-voice` never retains a candidate that hit the cap or lost its audio.
 - Cards are named one by one (16 GB first, then 24 GB), never MIG slices, where the PyTorch allocator fails.
 - Scaling: 0 to 2 workers, second worker only after a job waited 60 s (queue delay scaler), idle timeout 90 s.
 - The model is staged with the provider SDK's model cache; the `sox` package has no Linux wheel and is replaced by an empty stub module.
@@ -60,9 +63,16 @@ Only the text and the reference excerpt are sent: no key, no personal data.
 ## Client
 
 `reelforge/gpu/voice.py` sends jobs through the `GPUProvider` interface (see Providers in the README); the HTTP details live in
-the adapter, using only the standard library. Every adapter cancels jobs on timeout, polling failure and Ctrl-C and logs each
-job; the bundled one also retries transient errors, redacts secrets in errors, and the client bounds job size (all segments
-counted).
+the adapter, using only the standard library. Every adapter cancels jobs on timeout, polling failure and interruption (Ctrl-C;
+SIGTERM, which the CLI turns into one) and logs each job; the bundled one also retries transient errors, redacts secrets in
+errors, and the client bounds job size (all segments counted). A job that could not be cancelled is logged as `CANCEL_FAILED`,
+and a warning gives its id: stop it from the provider console.
+
+Takes are written to the reel's `voice/raw/` when their job is collected: a run stopped or failed before they are recorded
+finds them again instead of paying twice. Jobs are collected in the order they were sent, so a job that ends early is written
+after those before it; a process killed outright in between (SIGKILL, out of memory, power cut) loses it. A completed step
+removes the copies of the takes it used or recorded; a take that was never used stays for a later run (`--force` drops them
+all).
 
 ## Strategy: takes and splitting
 

@@ -309,6 +309,18 @@ def _requests_to_prefetch(plan: list[dict], cache: dict, reel: Reel, multi: bool
     return requests
 
 
+def _recorded_takes(plan: list[dict], cache: dict) -> list[tuple[str, int]]:
+    """(text, attempt) of the takes the cache holds for these blocks."""
+    takes: list[tuple[str, int]] = []
+    for b in plan:
+        entry = cache.get(b["label"], {})
+        if entry.get("key") != b["key"]:
+            continue
+        attempts = [p.get("attempt", 0) for p in entry.get("takes") or []] or range(entry["info"].get("attempts", 1))
+        takes += [(b["spoken"], a) for a in attempts]
+    return takes
+
+
 def reference_warning() -> str | None:
     if reference_kind() != "invented":
         return None
@@ -353,8 +365,11 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         prov = choose(provider, language=language, reel_dir=reel.folder)
     except ProviderError as exc:
         raise ReelError(f"voice: {exc}") from exc
+    if force:
+        prov.forget()
     settings = prov.settings()
-    # everything that changes the audio (provider, model, reference, batch, sampling): key of the take cache and of the skip
+    # key of the take cache and of the skip: provider, model, reference, sampling. Not REELFORGE_VOICE_BATCH: it changes the
+    # draw, but takes already paid for stay valid (--force makes them again)
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
     if not force and not rechoose and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
         previous = reel.read("voice", "takes.json")
@@ -472,5 +487,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         report["warning"] = warning
     reel.write(report, "voice", "takes.json")
     reel.mark(output, reel.path("script.json"))
+    prov.release(_recorded_takes(plan, cache))      # raw copies of recorded takes: no longer needed to resume
     reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_beats": report["rejected_beats"]})
     return report

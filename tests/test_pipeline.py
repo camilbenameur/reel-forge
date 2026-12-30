@@ -8,7 +8,7 @@ from reelforge import align, check, config, design_voice, media, mouth, package,
 from reelforge import __main__ as cli
 from reelforge.recognition import Word
 from reelforge.reel import ReelError
-from reelforge.testing import _segment
+from reelforge.testing import _segment, voice_output
 
 
 @pytest.fixture
@@ -345,6 +345,23 @@ def test_a_hash_written_by_hand_is_not_ignored(root, reference_voice, line):
     assert package.reference_kind() == "invented"                    # a whole hash counts, even between brackets
     reference.write_bytes(b"someone's recording")
     assert package.reference_kind() == "unknown"
+
+
+def test_design_voice_never_retains_a_run_on_or_dropped_candidate(root, fake_voice):
+    def out(function, request):
+        rep = voice_output(function, request)
+        rep["candidates"][0].update(audio_b64=None, audio_dropped=True)
+        rep["candidates"][1]["cap_reached"] = True
+        return rep
+    fake_voice.output = out
+    report = design_voice.design("a calm voice", None, [5, 6, 7], score=None)
+    assert report["retained"]["seed"] == 7
+    folder = root / "voice-reference"
+    kept = (folder / "reference.wav").read_bytes()
+    fake_voice.output = lambda f, r: {**out(f, r), "candidates": out(f, r)["candidates"][:2]}
+    with pytest.raises(ReelError, match="no usable candidate"):
+        design_voice.design("a calm voice", None, [5, 6], score=None, force=True)
+    assert (folder / "reference.wav").read_bytes() == kept and not (folder / "previous").exists()
 
 
 def test_design_voice_never_overwrites_a_reference_without_force(root, fake_voice):

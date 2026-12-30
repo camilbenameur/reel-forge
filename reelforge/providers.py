@@ -15,10 +15,13 @@ REELFORGE_GPU_DAILY_CAP. Provider credentials are loaded at CLI start by ``secre
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import io
 import logging
 import math
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -80,6 +83,13 @@ class VoiceProvider:
 
     def prefetch(self, requests: list[tuple[str, int]]) -> None:
         """Prepare in advance the takes (text, attempt) that voice.py will need: nothing by default."""
+
+    def forget(self) -> None:
+        """Drop every take kept for a resumed run: the caller wants everything redone."""
+
+    def release(self, recorded: list[tuple[str, int]]) -> None:
+        """The step is complete: drop the copies of the takes it used and of those it has `recorded` (text, attempt). A take
+        paid for and never used stays for a later run."""
 
     def known_defect(self, text: str, attempt: int) -> str | None:
         """Defect reported by the provider itself for this take (e.g. model stopped at the token cap), else None."""
@@ -158,6 +168,7 @@ class GPUVoice(VoiceProvider):
         self.reference = reference or self._read_reference()
         self._memory: dict[tuple[str, int], bytes] = {}
         self._defects: dict[tuple[str, int], str] = {}
+        self._used: set[tuple[str, int]] = set()
 
     # --- reference ---
     def _read_reference(self):
@@ -198,9 +209,15 @@ class GPUVoice(VoiceProvider):
                 raise ProviderError(str(exc)) from exc
         return self._client
 
-    def _clone(self, segments, batch: int):
+    def _buy(self, order: list[tuple[str, int]], batch: int | None) -> None:
+        """One ``clone`` call for these takes (text, attempt). The takes of each job are kept when it is collected, in job order:
+        when another job of the call fails, what is already paid for is not lost."""
+        def keep(first: int, takes: list) -> None:
+            for (text, attempt), take in zip(order[first:], takes):
+                self._keep(text, attempt, take)
         try:
-            return self._voice_client().clone(segments, self.reference, language=self.language, batch=batch)
+            self._voice_client().clone([self._segment(t, a) for t, a in order], self.reference, language=self.language,
+                                       batch=batch, on_takes=keep)
         except (GPUError, costs.BudgetExceeded) as exc:
             raise ProviderError(str(exc)) from exc
 
@@ -211,20 +228,74 @@ class GPUVoice(VoiceProvider):
     # --- synthesis ---
     def prefetch(self, requests: list[tuple[str, int]]) -> None:
         """One single ``clone`` request for all the takes (text, attempt): takes of the same text are neighbours (batch =
-        their number), several texts share the call. Results wait in memory until ``synthesize`` asks for them."""
-        fresh = [r for r in dict.fromkeys(requests) if r not in self._memory]
+        their number, unless REELFORGE_VOICE_BATCH is set), several texts share the call. Results wait, in memory and on disk,
+        until ``synthesize`` asks for them."""
+        fresh = [r for r in dict.fromkeys(requests) if r not in self._memory and not self._recall(*r)]
         if not fresh:
             return
         by_text: dict[str, list[int]] = {}
         for text, attempt in fresh:
             by_text.setdefault(text, []).append(attempt)
-        batch = max(len(v) for v in by_text.values())
+        # REELFORGE_VOICE_BATCH, when set, is applied by the client (None); unset, the takes of one text make the batch
+        batch = None if os.environ.get("REELFORGE_VOICE_BATCH") else max(len(v) for v in by_text.values())
         order = [(t, a) for t, attempts in by_text.items() for a in attempts]
-        log.info("GPU voice: %d take(s) of %d text(s) in one call (batch %d)", len(order), len(by_text), batch)
-        takes = self._clone([self._segment(t, a) for t, a in order], batch)
-        for (text, attempt), take in zip(order, takes):
-            self._memory[(text, attempt)] = take.wav(OUTPUT_RATE)
-            self._note_defect(text, attempt, take)
+        log.info("GPU voice: %d take(s) of %d text(s) in one call (batch %s)", len(order), len(by_text),
+                 batch or "from REELFORGE_VOICE_BATCH")
+        self._buy(order, batch)
+
+    # --- paid takes on disk: a run stopped between the purchase and the checks finds them again ---
+    def _raw_dir(self) -> Path | None:
+        return None if self.reel_dir is None else Path(self.reel_dir) / "voice" / "raw"
+
+    def _raw_file(self, text: str, attempt: int) -> Path | None:
+        folder = self._raw_dir()
+        if folder is None:
+            return None
+        key = "|".join((self.fingerprint(), self.settings(), str(attempt), text))
+        return folder / f"{hashlib.sha256(key.encode('utf-8')).hexdigest()[:32]}.wav"
+
+    def _keep(self, text: str, attempt: int, take) -> None:
+        data = take.wav(OUTPUT_RATE)
+        self._memory[(text, attempt)] = data
+        self._note_defect(text, attempt, take)
+        file = self._raw_file(text, attempt)
+        if file is None:
+            return
+        file.parent.mkdir(parents=True, exist_ok=True)
+        defect = self._defects.get((text, attempt))
+        if defect:
+            file.with_suffix(".defect").write_text(defect, encoding="utf-8")
+        partial = file.with_suffix(".part")
+        partial.write_bytes(data)
+        partial.replace(file)             # never a truncated take under the final name
+
+    def _recall(self, text: str, attempt: int) -> bool:
+        """Load a take bought by an earlier run into memory; False if there is none."""
+        file = self._raw_file(text, attempt)
+        if file is None or not file.exists():
+            return False
+        self._memory[(text, attempt)] = file.read_bytes()
+        defect = file.with_suffix(".defect")
+        if defect.exists():
+            self._defects[(text, attempt)] = defect.read_text(encoding="utf-8")
+        return True
+
+    def forget(self) -> None:
+        folder = self._raw_dir()
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def release(self, recorded: list[tuple[str, int]]) -> None:
+        folder = self._raw_dir()
+        if folder is None:
+            return
+        for text, attempt in self._used.union(recorded):
+            file = self._raw_file(text, attempt)
+            for copy in (file, file.with_suffix(".defect"), file.with_suffix(".part")):
+                with contextlib.suppress(OSError):
+                    copy.unlink()
+        with contextlib.suppress(OSError):
+            folder.rmdir()                # only when nothing is left
 
     def _note_defect(self, text: str, attempt: int, take) -> None:
         if take.cap_reached or take.audio_dropped:
@@ -237,12 +308,10 @@ class GPUVoice(VoiceProvider):
         return self._defects.get((text, attempt))
 
     def synthesize(self, text: str, attempt: int = 0) -> bytes:
-        already = self._memory.pop((text, attempt), None)
-        if already is not None:
-            return already
-        takes = self._clone([self._segment(text, attempt)], 1)
-        self._note_defect(text, attempt, takes[0])
-        return takes[0].wav(OUTPUT_RATE)
+        if (text, attempt) not in self._memory and not self._recall(text, attempt):
+            self._buy([(text, attempt)], 1)
+        self._used.add((text, attempt))
+        return self._memory.pop((text, attempt))
 
 
 def _transcode_flac(data: bytes) -> bytes:
