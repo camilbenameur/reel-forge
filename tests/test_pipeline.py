@@ -234,6 +234,18 @@ def test_first_check_cut_off_before_its_result_is_redone(made_script, monkeypatc
     assert check.run(made_script).errors == []
 
 
+def test_check_reports_a_refused_voice_take(aligned, root, monkeypatch):
+    mouth.run(aligned)
+    timeline.run(aligned)
+    (root / "studio" / "node_modules").mkdir()
+    fake_render(monkeypatch, None)
+    render.run(aligned)
+    aligned.write({**aligned.read("voice", "takes.json"), "rejected_beats": [1]}, "voice", "takes.json")
+    res = check.run(aligned)
+    assert any("no take passed the checks (beats/1)" in w for w in res.warnings)
+    assert "no take passed" in aligned.path("qa", "report.md").read_text()
+
+
 def test_check_detects_frozen_and_empty():
     import numpy as np
     frames = np.zeros((60, 96, 54), dtype=np.uint8)

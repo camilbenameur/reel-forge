@@ -130,10 +130,16 @@ def tokens(text: str, language: str = "en") -> list[str]:
 
 
 def recognized_tokens(words: Sequence[str], language: str = "en") -> list[str]:
-    """Tokens of a transcription (list of word texts); "l'" + "ai" is glued back to "l'ai", as in the script."""
+    """Tokens of a transcription (list of word texts); "l'" + "ai" is glued back to "l'ai", as in the script, and a number the
+    recognizer cuts at its separator is put back together ("3" + ",5", "10" + ",000")."""
+    rest_of_number = re.compile(r",\d" if language == "fr" else r",\d{3}(?!\d)|\.\d")
+    cut = [bool(rest_of_number.match(w)) for w in words]
+    if language == "fr":     # a number has one decimal comma: two such pieces in a row are a list ("1" ",2" ",3")
+        cut = [c and not any(cut[max(i - 1, 0):i] + cut[i + 1:i + 2]) for i, c in enumerate(cut)]
     text = ""
-    for w in words:
-        text += w if (text.endswith(("'", "’")) or w.startswith(("'", "’"))) else (" " + w)
+    for w, part in zip(words, cut):
+        glued = text.endswith(("'", "’")) or w.startswith(("'", "’")) or (part and text[-1:].isdigit())
+        text += w if glued else (" " + w)
     return base.tokens(text.replace("'", "").replace("’", ""), language)
 
 

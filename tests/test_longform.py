@@ -473,6 +473,28 @@ def test_paid_takes_survive_a_failing_check(root, reference_voice, fake_voice, f
     assert not reel.exists("voice", "raw")
 
 
+def test_voice_that_stopped_halfway_is_resumed_with_its_provider(root, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    script = edit(SMALL, lambda s: s["sections"][0].update(shots=s["sections"][0]["shots"][:1]))
+    reel = tiny_reel(root, script)
+    fake_whisper.texts = [lf_voice.spoken(sh["narration"], "en") for sh in lf_script.shots(script)]
+    real, done = lf_voice.short_voice._take, []
+
+    def failing(prov, text, language):
+        if done:
+            raise providers.ProviderError("endpoint down")
+        done.append(text)
+        return real(prov, text, language)
+
+    with monkeypatch.context() as m:
+        m.setattr(lf_voice.short_voice, "_take", failing)
+        with pytest.raises(ReelError, match="endpoint down"):
+            lf_voice.run(reel, provider="gpu")
+    with pytest.raises(ReelError, match="made with gpu"):
+        lf_voice.run(reel)                                      # what `long continue` does without --voice-provider
+    assert lf_voice.run(reel, provider="gpu")["provider"] == "gpu"
+    assert [len(j["request"]["segments"]) for j in fake_voice.jobs.values()] == [2]     # both takes were kept: nothing paid again
+
+
 # --- images ---------------------------------------------------------------------------------------------------------------------
 
 class PaidImages:
@@ -625,6 +647,85 @@ def test_image_budget_counts_what_was_already_spent(root, monkeypatch):
     reel.write(edit(SMALL, lambda s: s["sections"][1]["shots"][0].update(image_prompt="A different closing picture")), "script.json")
     with pytest.raises(BudgetExceeded):                                 # 1.5 spent + 0.5 more > 1.6
         images.run(reel, provider=f"{__name__}:PaidImages")
+
+
+def pictures(reel, manifest):
+    return [reel.path(manifest[shot]["file"]).read_bytes() for shot in sorted(manifest)]
+
+
+@pytest.mark.parametrize("inserted", [1, 2])                   # with one, the old and new places of the two shots overlap
+def test_images_with_the_same_prompt_all_follow_their_shot(root, monkeypatch, inserted):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "3")
+    provider = f"{__name__}:PaidImages"
+
+    def same_prompt(s):
+        first, second = s["sections"][0]["shots"]
+        second["image_prompt"] = first["image_prompt"]
+
+    script = edit(SMALL, same_prompt)
+    reel = tiny_reel(root, script)
+    PaidImages.made.clear()
+    before = pictures(reel, images.run(reel, provider=provider))
+    new = [{"narration": f"A brand new shot goes here, the {n} one.", "image_prompt": f"A blank page, {n}"}
+           for n in ("first", "second")[:inserted]]
+    reel.write(edit(script, lambda s: s["sections"][0].update(shots=new + s["sections"][0]["shots"])), "script.json")
+    after = pictures(reel, images.run(reel, provider=provider))
+    assert len(PaidImages.made) == 3 + inserted                 # only the new shots are paid
+    assert after[inserted:] == before
+    reel.write(script, "script.json")                           # the new shots removed again: everything moves back, for free
+    assert pictures(reel, images.run(reel, provider=provider)) == before
+    assert len(PaidImages.made) == 3 + inserted
+
+
+def test_the_shot_left_of_two_with_the_same_prompt_keeps_its_own_picture(root, monkeypatch):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "3")
+    provider = f"{__name__}:PaidImages"
+
+    def same_prompt(s):                                         # the first and the last shot
+        s["sections"][1]["shots"][0]["image_prompt"] = s["sections"][0]["shots"][0]["image_prompt"]
+
+    script = edit(SMALL, same_prompt)
+    reel = tiny_reel(root, script)
+    PaidImages.made.clear()
+    before = pictures(reel, images.run(reel, provider=provider))
+    reel.write(edit(script, lambda s: s["sections"][0]["shots"].pop(0)), "script.json")
+    assert pictures(reel, images.run(reel, provider=provider)) == before[1:]
+    assert len(PaidImages.made) == 3
+
+
+def test_images_keep_their_provider_when_none_is_given(root, monkeypatch):
+    monkeypatch.delenv("REELFORGE_IMAGES", raising=False)
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "2")
+    reel = tiny_reel(root)
+    PaidImages.made.clear()
+    images.run(reel, provider=f"{__name__}:PaidImages")
+    manifest = images.run(reel)                                 # what `long continue` does without --image-provider
+    assert {m["provider"] for m in manifest.values()} == {"paid"} and len(PaidImages.made) == 3
+
+
+def test_images_that_stopped_halfway_are_resumed_with_their_provider(root, monkeypatch):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "2")
+    reel = tiny_reel(root)
+    PaidImages.made.clear()
+    real = PaidImages.generate
+
+    def failing(self, prompt, out_png, **options):
+        if PaidImages.made:
+            raise images.ImageError("service down")
+        return real(self, prompt, out_png, **options)
+
+    with monkeypatch.context() as m:
+        m.setattr(PaidImages, "generate", failing)
+        with pytest.raises(ReelError, match="service down"):
+            images.run(reel, provider=f"{__name__}:PaidImages")
+    (first,) = reel.path("images").glob("*.png")
+    bought = first.read_bytes()
+    with pytest.raises(ReelError, match="made with paid"):
+        images.run(reel)                                        # no provider named: no placeholders over the paid picture
+    manifest = images.run(reel, provider=f"{__name__}:PaidImages")
+    assert {m["provider"] for m in manifest.values()} == {"paid"}
+    assert len(PaidImages.made) == 3                            # the picture already paid for is not bought again
+    assert first.read_bytes() == bought
 
 
 def test_zero_budget_forbids_paid_providers_but_not_free_ones(root, monkeypatch):

@@ -1,7 +1,7 @@
 
 import pytest
 
-from reelforge import audio, config, providers, voice
+from reelforge import audio, config, media, providers, voice
 from reelforge import script as script_mod
 from reelforge.reel import ReelError
 from reelforge.text import base
@@ -24,7 +24,6 @@ def test_stub_voice_pipeline(made_script):
     starts = [b["start"] for b in rep["beats"]]
     assert starts == sorted(starts) and rep["beats"][-1]["start"] + rep["beats"][-1]["duration"] <= rep["duration"]
     assert made_script.path("voice.wav").exists()
-    from reelforge import media
     assert abs(media.measure_loudness(made_script.path("voice.wav"))["lufs"] + 14) < 1.5
     # second run: skipped
     stamp = made_script.path("voice.wav").stat().st_mtime_ns
@@ -322,6 +321,35 @@ def test_forced_voice_asks_for_every_take_in_one_call(made_script, reference_voi
     assert len(voice.run(made_script, provider="gpu")["blocks"]) > 1
     voice.run(made_script, provider="gpu", force=True)
     assert len(fake_voice.jobs) == 2
+
+
+def test_gpu_voice_is_kept_when_no_provider_is_given(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    monkeypatch.delenv("REELFORGE_VOICE", raising=False)
+    fake_whisper.texts = spoken_blocks(made_script)
+    voice.run(made_script, provider="gpu")
+    before, jobs = made_script.path("voice.wav").read_bytes(), len(fake_voice.jobs)
+    assert voice.run(made_script)["provider"] == "gpu"          # what `continue` does without --provider
+    assert made_script.path("voice.wav").read_bytes() == before and len(fake_voice.jobs) == jobs
+    with pytest.raises(ReelError, match="made with gpu"):
+        voice.run(made_script, provider="stub")
+    assert voice.run(made_script, provider="stub", force=True)["provider"] == "stub"
+
+
+def test_gpu_voice_that_stopped_halfway_is_resumed_on_the_gpu(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    fake_whisper.texts = spoken_blocks(made_script)
+
+    def failing(*args, **options):
+        raise media.MediaError("no space left")
+
+    with monkeypatch.context() as m:
+        m.setattr(media, "normalize_loudness", failing)
+        with pytest.raises(ReelError, match="no space left"):
+            voice.run(made_script, provider="gpu")
+    jobs = len(fake_voice.jobs)
+    with pytest.raises(ReelError, match="made with gpu"):
+        voice.run(made_script)                                  # no provider named: no beeps in its place
+    assert jobs and voice.run(made_script, provider="gpu")["provider"] == "gpu"
+    assert len(fake_voice.jobs) == jobs                         # the takes already paid are reused
 
 
 def test_reference_change_invalidates_cache(made_script, reference_voice, fake_voice, fake_whisper):

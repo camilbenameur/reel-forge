@@ -23,6 +23,7 @@ import os
 import re
 import struct
 import zlib
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -174,6 +175,36 @@ def paid_images(reel: Reel, script: dict[str, Any], previous: dict, redo: bool) 
                     "provider again (provider option or REELFORGE_IMAGES), or for stub to replace them with placeholders")
 
 
+def _keys_by_shot(previous: dict, prompts: dict[str, str], key_of) -> dict[str, str]:
+    """Cache key of each shot, when shots share a prompt: the first of a prompt has the key of that prompt, the next ones have
+    the keys of its second, third... picture. The old and the new list of prompts are aligned as a diff does it, so the pictures
+    stay in the order of their shots when others are inserted or removed around them. ``prompts``: prompt of each shot id."""
+    held = []                                          # (shot id, prompt, key) of the pictures of this provider and size
+    for shot_id, entry in sorted(previous.items()):
+        prompt, key = entry.get("prompt"), entry["key"]
+        if any(key == key_of(prompt, n) for n in range(1, len(previous) + 1)):
+            held.append((shot_id, prompt, key))
+    order = list(prompts)
+    matcher = SequenceMatcher(None, [prompt for _, prompt, _ in held], [prompts[s] for s in order], autojunk=False)
+    keys: dict[str, str] = {}
+    for a, b, size in matcher.get_matching_blocks():
+        for n in range(size):
+            if held[a + n][2] not in keys.values():
+                keys[order[b + n]] = held[a + n][2]
+    for shot_id, prompt, key in held:                  # outside the aligned runs, a picture already in place stays there
+        if shot_id not in keys and prompts.get(shot_id) == prompt and key not in keys.values():
+            keys[shot_id] = key
+    for shot_id in order:                              # then the pictures left over, else a new one
+        if shot_id not in keys:
+            prompt = prompts[shot_id]
+            free = [key for _, p, key in held if p == prompt and key not in keys.values()]
+            n = 1
+            while not free and key_of(prompt, n) in keys.values():
+                n += 1
+            keys[shot_id] = free[0] if free else key_of(prompt, n)
+    return keys
+
+
 def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[str, Any]:
     script = script_mod.load_validated(reel)
     geo = geometry(reel)
@@ -191,19 +222,24 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
         return kept
     by_key = {entry["key"]: entry for entry in previous.values()}
     manifest = {}
-    seen: dict[str, int] = {}
     flat = script_mod.shots(script)
-    todo = []
+    todo, wanted = [], []
     for shot in flat:
         prompt = prompt_of(script, shot)
         try:
             extra = prov.content_key(shot["id"]) if isinstance(prov, FileImages) else ""
         except ImageError as exc:
             raise ReelError(f"images: {exc}") from exc
-        if not extra:
-            seen[prompt] = seen.get(prompt, 0) + 1
-            extra = f"#{seen[prompt]}" if seen[prompt] > 1 else ""         # shots sharing a prompt keep one picture each
-        key = hashlib.sha256(f"{prov.fingerprint()}|{width}x{height}|{prompt}|{extra}".encode()).hexdigest()
+        wanted.append((shot, prompt, extra))
+
+    def key_for(prompt: str, extra: str) -> str:
+        return hashlib.sha256(f"{prov.fingerprint()}|{width}x{height}|{prompt}|{extra}".encode()).hexdigest()
+
+    keys = {} if isinstance(prov, FileImages) else _keys_by_shot(           # ``files`` pictures belong to their shot
+        previous, {shot["id"]: prompt for shot, prompt, _ in wanted},
+        lambda prompt, n: key_for(prompt, f"#{n}" if n > 1 else ""))
+    for shot, prompt, extra in wanted:
+        key = keys.get(shot["id"]) or key_for(prompt, extra)
         entry = previous.get(shot["id"], {}) if isinstance(prov, FileImages) else by_key.get(key, {})
         if not force and entry.get("key") == key and reel.path(entry["file"]).exists():
             manifest[shot["id"]] = entry
