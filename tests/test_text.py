@@ -39,6 +39,12 @@ def test_fr_thousands_do_not_swallow_the_digit_of_a_name():
     assert fr.spoken_text("MP3 200 fois") == "MP3 deux cents fois"
 
 
+def test_fr_thousands_are_read_after_a_letter_stuck_to_them():
+    assert fr.spoken_text("x10 000 vues") == "x dix mille vues"
+    assert fr.spoken_text("X1 000 fois") == "X mille fois"
+    assert fr.spoken_text("x2 500, v10 000") == "x deux mille cinq cents, v dix mille"
+
+
 def test_tokens_unify_digits_and_hyphens():
     assert en.tokens("twenty-two") == en.tokens("22") == ["twenty", "two"]
     assert en.tokens("Don't stop") == ["dont", "stop"]

@@ -58,6 +58,10 @@ def _signs_to_words(text: str) -> str:
     text = re.sub(r"(\d+(?:[,.]\d+)?)[" + _SPACES + r"]*%", r"\1 pour cent", text)
     text = re.sub(r"(\d+(?:[,.]\d+)?)[" + _SPACES + r"]*€", r"\1 euros", text)
     text = re.sub(r"\b1er\b", "premier", text)
+    # "x10 000" is "times ten thousand": the sign is set apart, or "000" is left alone and read "zéro". Same for any letters
+    # stuck to a number that goes on with "000", never a number of its own ("MP3 200" is left as it is).
+    text = re.sub(r"(?<![^\W\d_])[xX](?=\d{1,3}(?:[" + _SPACES + r"]\d{3})+(?!\d))"
+                  r"|(?<!\w)[^\W\d_]+(?=\d{1,3}(?:[" + _SPACES + r"]000)+(?!\d))", r"\g<0> ", text)
     text = re.sub(r"(?<![\w,.])\d{1,3}(?:[" + _SPACES + r"]\d{3})+(?!\d)",
                   lambda m: str(int(re.sub(r"\D", "", m.group(0)))), text)
     return sub_outside_names(r"(\d+)[,.](\d+)", lambda m: f"{m.group(1)} virgule {' '.join(m.group(2))}", text)
