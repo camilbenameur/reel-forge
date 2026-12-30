@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from .base import NBSP, NNBSP, ORDINARY_SPACES, normalize, strip_marks, sub_outside_names
+from .base import NBSP, NNBSP, ORDINARY_SPACES, normalize, split_names, strip_marks, sub_outside_names
 
 _ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
          "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
@@ -86,7 +86,7 @@ def tokens(text: str) -> list[str]:
     """Normalized words of a text (non-empty), for WER and matching; a hyphen separates two words.
 
     Digits are brought to their reading in words, so "12" in a script and "twelve" in a transcript give the same tokens."""
-    text = numbers_to_words(text.replace(NBSP, " ").replace(NNBSP, " "))
+    text = split_names(numbers_to_words(text.replace(NBSP, " ").replace(NNBSP, " ")), numbers_to_words)
     t = text.replace("-", " ").replace("'", "").replace("’", "")
     return [n for n in (normalize(m) for m in t.split()) if n]
 

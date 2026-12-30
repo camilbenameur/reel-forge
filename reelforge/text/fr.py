@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from .base import NBSP, NNBSP, ORDINARY_SPACES, normalize, strip_marks, sub_outside_names
+from .base import NBSP, NNBSP, ORDINARY_SPACES, normalize, split_names, strip_marks, sub_outside_names
 
 _UNITS = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze",
           "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf"]
@@ -87,6 +87,7 @@ def tokens(text: str) -> list[str]:
     # A number followed by its unit is not a name: "24h" and "8h30" are compared as "24 h" and "8 h 30".
     text = re.sub(r"\b(\d+(?:[,.]\d+)?)(?!er\b)([^\W\d_]+)(\d*)", r"\1 \2 \3 ", text)
     text = sub_outside_names(r"\d+", lambda m: " " + number_to_words(int(m.group(0))) + " ", _signs_to_words(text))
+    text = split_names(text, numbers_to_words)
     t = text.replace(NBSP, " ").replace(NNBSP, " ").replace("-", " ").replace("'", "").replace("’", "")
     return [n for n in (normalize(m) for m in t.split()) if n]
 

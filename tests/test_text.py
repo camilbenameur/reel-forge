@@ -35,6 +35,18 @@ def test_digits_inside_a_name_are_kept(language):
     assert base.tokens("Comment N8N", language) == ["comment", "n8n"]
 
 
+@pytest.mark.parametrize("language", ["en", "fr"])
+def test_a_name_heard_in_two_words_gives_the_same_tokens(language):
+    for name, heard in (("RTX4090", "RTX 4090"), ("H264", "H 264"), ("A100", "A 100"), ("MP3", "MP 3"), ("v2.0", "v 2.0"),
+                        ("RTX4090's", "RTX4090s"), ("4K", "4 K")):
+        assert base.tokens(name, language) == base.tokens(heard, language)
+
+
+def test_en_number_with_a_unit_or_a_plural():
+    assert en.tokens("24h 100x") == en.tokens("24 h 100 x") == ["twenty", "four", "h", "one", "hundred", "x"]
+    assert en.tokens("the 90s") == en.tokens("the 90's") == ["the", "ninetys"]
+
+
 def test_fr_thousands_do_not_swallow_the_digit_of_a_name():
     assert fr.spoken_text("MP3 200 fois") == "MP3 deux cents fois"
 
