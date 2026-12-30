@@ -64,6 +64,19 @@ def test_write_cut_off_leaves_the_previous_file(tmp_path, monkeypatch):
     assert audio.duration(*audio.read(path)) == pytest.approx(2.0) and [f.name for f in tmp_path.iterdir()] == ["a.wav"]
 
 
+def test_two_writes_of_the_same_file_do_not_collide(tmp_path, monkeypatch):
+    path, original = tmp_path / "a.wav", audio.sf.write
+
+    def overtaken(file, *args, **kwargs):
+        original(file, *args, **kwargs)
+        monkeypatch.setattr(audio.sf, "write", original)
+        audio.write(path, tone(2), 16000)                  # another run writes the file before this one has renamed its own
+
+    monkeypatch.setattr(audio.sf, "write", overtaken)
+    audio.write(path, tone(1), 16000)
+    assert audio.duration(*audio.read(path)) == pytest.approx(1.0) and [f.name for f in tmp_path.iterdir()] == ["a.wav"]
+
+
 def test_normalize_loudness(tmp_path):
     audio.write(tmp_path / "in.wav", tone(3, 48000, 0.05), 48000)
     info = media.normalize_loudness(tmp_path / "in.wav", tmp_path / "out.wav", lufs=-14.0)

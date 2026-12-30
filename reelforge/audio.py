@@ -13,6 +13,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from .reel import partial_path
+
 log = logging.getLogger("reelforge.audio")
 
 MIN_PEAK = 200 / 32768.0        # below this (about -44 dBFS) a take is considered silent
@@ -46,9 +48,12 @@ def write(path: Path | str, x: np.ndarray, sr: int, subtype: str = "PCM_16") -> 
     previous file intact."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(f"{path.stem}.part{path.suffix}")
-    sf.write(str(partial), np.clip(x, -1.0, 1.0), sr, subtype=subtype)
-    partial.replace(path)
+    partial = partial_path(path)
+    try:
+        sf.write(str(partial), np.clip(x, -1.0, 1.0), sr, subtype=subtype)
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def resample(x: np.ndarray, sr: int, target: int) -> np.ndarray:

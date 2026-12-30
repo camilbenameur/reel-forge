@@ -13,6 +13,7 @@ import os
 import re
 import tempfile
 import unicodedata
+import uuid
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,7 @@ from . import config
 from .costs import Ledger
 
 __all__ = ["Reel", "ReelError", "create", "find", "slugify", "fingerprint", "write_json", "read_json",
-           "write_text_atomic", "write_bytes_atomic"]
+           "write_text_atomic", "write_bytes_atomic", "partial_path"]
 
 _CHUNK = 1 << 20
 _MISSING = object()
@@ -65,6 +66,11 @@ def write_bytes_atomic(path: Path | str, data: bytes) -> Path:
             pass
         raise
     return path
+
+
+def partial_path(path: Path) -> Path:
+    """Where to write ``path`` before the final ``replace``: same folder and extension, a name no other run uses."""
+    return path.with_name(f"{path.stem}.{uuid.uuid4().hex[:8]}.part{path.suffix}")
 
 
 def write_text_atomic(path: Path | str, text: str) -> Path:

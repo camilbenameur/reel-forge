@@ -30,7 +30,7 @@ import numpy as np
 
 from .. import config, media
 from ..costs import BudgetExceeded
-from ..reel import Reel, ReelError, read_json, write_bytes_atomic, write_json
+from ..reel import Reel, ReelError, partial_path, read_json, write_bytes_atomic, write_json
 from . import geometry
 from . import script as script_mod
 
@@ -116,11 +116,14 @@ class FileImages:
     def generate(self, prompt: str, out_png: Path, *, width: int, height: int, seed: int) -> dict[str, Any]:
         source = self.find(out_png.stem)
         out_png.parent.mkdir(parents=True, exist_ok=True)
-        partial = out_png.with_name(f"{out_png.stem}.part.png")           # cut off midway, it never stands for the picture
-        media.run([media.find_binary("ffmpeg"), "-y", "-v", "error", "-i", str(source), "-vf",
-                   f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}", "-frames:v", "1",
-                   str(partial)])
-        partial.replace(out_png)
+        partial = partial_path(out_png)           # cut off midway, it never stands for the picture
+        try:
+            media.run([media.find_binary("ffmpeg"), "-y", "-v", "error", "-i", str(source), "-vf",
+                       f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}", "-frames:v", "1",
+                       str(partial)])
+            partial.replace(out_png)
+        finally:
+            partial.unlink(missing_ok=True)
         return {"source": source.name}
 
     def content_key(self, shot_id: str) -> str:
@@ -220,18 +223,19 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
     if todo:
         log.info("images: %d of %d to generate with %s (about %.2f USD)", len(todo), len(flat), prov.name, estimate)
     for shot, prompt, key, file in todo:
-        partial = file if isinstance(prov, FileImages) else file.with_name(f"{file.stem}.part.png")
-        if partial != file:
-            partial.unlink(missing_ok=True)            # left by an interrupted run
+        partial = file if isinstance(prov, FileImages) else partial_path(file)          # ``files`` does it itself
         try:
             details = prov.generate(prompt, partial, width=width, height=height, seed=seed_of(shot["id"], prompt)) or {}
+            if not partial.is_file():
+                raise ReelError(f"images: the provider wrote nothing for {shot['id']}")
+            partial.replace(file)                      # under its final name, a picture is always complete
         except ImageError as exc:
             raise ReelError(f"images: {exc}") from exc
         except media.MediaError as exc:
             raise ReelError(f"images: {shot['id']}: {str(exc)[:300]}") from exc
-        if not partial.is_file():
-            raise ReelError(f"images: the provider wrote nothing for {shot['id']}")
-        partial.replace(file)                          # under its final name, a picture is always complete
+        finally:
+            if partial != file:
+                partial.unlink(missing_ok=True)
         manifest[shot["id"]] = {"key": key, "file": f"images/{file.name}", "provider": prov.name, "prompt": prompt,
                                 "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}      # a new picture changes the manifest
         write_json(manifest_path, {**previous, **manifest})            # a crash never loses a paid image

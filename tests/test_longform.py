@@ -554,6 +554,22 @@ def test_supplied_picture_cut_off_while_written_is_not_reused(root, monkeypatch)
     assert reel.path("images", "shot-001.png").read_bytes() == whole
 
 
+def test_two_writes_of_the_same_supplied_picture_do_not_collide(root, monkeypatch):
+    reel = tiny_reel(root)
+    supplied_pictures(reel)
+    provider, out = images.FileImages(reel), reel.path("images", "shot-001.png")
+    original = media.run
+
+    def overtaken(cmd, *args, **kwargs):
+        original(cmd, *args, **kwargs)
+        monkeypatch.setattr(media, "run", original)
+        provider.generate("", out, width=320, height=180, seed=0)
+
+    monkeypatch.setattr(media, "run", overtaken)
+    provider.generate("", out, width=320, height=180, seed=0)
+    assert [f.name for f in out.parent.iterdir()] == ["shot-001.png"]
+
+
 def test_paid_pictures_survive_a_run_with_the_stub(root, monkeypatch):
     monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "9")
     reel = tiny_reel(root)
