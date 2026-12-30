@@ -342,7 +342,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     if force:
         prov.forget()
     settings = prov.settings()
-    # everything that changes the audio (provider, model, reference, batch, sampling): key of the take cache and of the skip
+    # key of the take cache and of the skip: provider, model, reference, sampling. Not REELFORGE_VOICE_BATCH: it changes the
+    # draw, but takes already paid for stay valid (--force makes them again)
     fingerprint = prov.fingerprint() + (f"|{settings}" if settings else "")
     if not force and not rechoose and reel.is_fresh(output, reel.path("script.json")) and reel.exists("voice", "takes.json"):
         previous = reel.read("voice", "takes.json")

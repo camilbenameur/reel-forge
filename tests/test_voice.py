@@ -172,3 +172,12 @@ def test_a_run_resumed_half_way_leaves_no_raw_copy(made_script, reference_voice,
     voice.run(made_script, provider="gpu")
     assert len(fake_voice.jobs) == 1
     assert not made_script.path("voice", "raw").exists()
+
+
+def test_changing_the_batch_setting_does_not_buy_the_takes_again(made_script, reference_voice, fake_voice, fake_whisper,
+                                                                 monkeypatch):
+    fake_whisper.texts = spoken_blocks(made_script)
+    voice.run(made_script, provider="gpu")
+    monkeypatch.setenv("REELFORGE_VOICE_BATCH", "4")
+    voice.run(made_script, provider="gpu")
+    assert len(fake_voice.jobs) == 1
