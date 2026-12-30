@@ -2,8 +2,8 @@
 
 No person is cloned: the model creates a voice from a description. Several seeds give several candidates (written to
 voice-reference/candidates/), the best one is copied to voice-reference/reference.wav; reference.txt keeps the spoken text and
-reference.source keeps the description, the seed, the date and the model (hence the fact that the voice is invented, which the
-caption's AI disclosure is computed from).
+reference.source keeps the description, the seed, the date, the model and the SHA-256 of every candidate (hence the fact that the
+voice is invented, as long as reference.wav is one of them; the caption's AI disclosure is computed from that).
 
 Default description and text: those of voice-reference/reference.source (line "Description: ...") and reference.txt, else the
 built-in ones. Choice of the best candidate: the heuristic take score (no model needed); WER is not used (no reference to read).
@@ -11,6 +11,7 @@ built-in ones. Choice of the best candidate: the heuristic take score (no model 
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from datetime import datetime, timezone
@@ -32,6 +33,10 @@ DEFAULT_TEXT = ("Most people think making a short video is about the editing. It
                 "promise you make, and whether you keep it before the end.")
 _DESCRIPTION = re.compile(r"^\s*Description\s*:\s*(.+?)\s*$", re.I | re.M)
 _SEED = re.compile(r"^\s*Seed\s*:\s*(\d+)", re.I | re.M)
+# a note is signed by hand too: a whole hash counts wherever it is (bare sha256sum output, mistyped label), and a line that
+# opens with the label shows that the note was meant to be signed
+_SHA256_LINE = re.compile(r"^\s*SHA-?256\b", re.I | re.M)
+_HASH = re.compile(r"\b[0-9a-f]{64}\b", re.I)
 Scorer = Callable[[Path, str], "float | None"]
 
 
@@ -40,13 +45,30 @@ def read_source(folder: Path) -> dict[str, str]:
     path = folder / "reference.source"
     if not path.is_file():
         return {}
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8", errors="replace")
     out: dict[str, str] = {}
     if m := _DESCRIPTION.search(text):
         out["description"] = m.group(1)
     if m := _SEED.search(text):
         out["seed"] = m.group(1)
     return out
+
+
+def describes_reference(folder: Path) -> str:
+    """Whether reference.source describes the current reference.wav. The SHA-256 hashes written by ``design-voice`` decide (one
+    per candidate, as another one may be chosen by ear): a recording put in place of the invented voice is not invented.
+    "yes" or "no" (also without a note); "unsigned" for a note without a hash or SHA-256 line: nothing ties it to the excerpt;
+    "unreadable" for a SHA-256 line but no whole hash: the note was signed, but it cannot be checked."""
+    path = folder / "reference.source"
+    if not path.is_file():
+        return "no"
+    # NUL bytes: a line appended by a shell that writes UTF-16 must still be found
+    text = path.read_text(encoding="utf-8", errors="replace").replace("\0", "")
+    noted = [h.lower() for h in _HASH.findall(text)]
+    if not noted:
+        return "unreadable" if _SHA256_LINE.search(text) else "unsigned"
+    wav = folder / "reference.wav"
+    return "yes" if wav.is_file() and hashlib.sha256(wav.read_bytes()).hexdigest() in noted else "no"
 
 
 def parse_seeds(raw: str | None) -> list[int]:
@@ -138,11 +160,14 @@ def design(description: str | None = None, text: str | None = None, seeds: list[
     text_path.write_text(text + "\n", encoding="utf-8")
     from .gpu.voice import VoiceClient
     day = (now or (lambda: datetime.now(timezone.utc)))().date().isoformat()
+    # every candidate, not only the retained one: another may be chosen by ear and copied over reference.wav
+    hashes = "".join(f"SHA-256: {hashlib.sha256(r['file'].read_bytes()).hexdigest()}\n" for r in results)
     (folder / "reference.source").write_text(
         "INVENTED VOICE (Qwen3-TTS VoiceDesign): no person is cloned.\n"
         f"Description: {description}\n"
         f"Seed: {best['seed']}\n"
         f"Date: {day}\n"
+        f"{hashes}"
         f"Model: {getattr(client, 'DESIGN_MODEL', 'Qwen3-TTS-12Hz-1.7B-VoiceDesign')} "
         f"(reference then cloned by {VoiceClient.MODEL})\n"
         + (f"Score: {best['score']:.1f}/100\n" if best["score"] is not None else ""), encoding="utf-8")

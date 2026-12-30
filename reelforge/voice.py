@@ -38,6 +38,7 @@ import numpy as np
 
 from . import audio, config, media, recognition
 from .costs import BudgetExceeded
+from .package import reference_kind
 from .providers import PROVIDERS, ProviderError, VoiceProvider, choose  # noqa: F401
 from .recognition import Word
 from .reel import Reel, ReelError, read_json, write_json
@@ -308,7 +309,7 @@ def _requests_to_prefetch(plan: list[dict], cache: dict, reel: Reel, multi: bool
 
 
 def reference_warning() -> str | None:
-    if not (config.paths().voice_reference / "reference.source").is_file():
+    if reference_kind() != "invented":
         return None
     return ("INVENTED reference voice (Qwen3 VoiceDesign, see voice-reference/reference.source): no person is cloned; "
             "replace it with another reference before publishing if a specific voice is wanted")

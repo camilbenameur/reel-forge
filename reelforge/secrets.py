@@ -85,10 +85,23 @@ def is_sensitive(name: str) -> bool:
     return bool(_SENSITIVE.search(name))
 
 
+def child_env() -> dict[str, str]:
+    """Process environment without the sensitive variables, for a child process that needs no secret (node, npm packages)."""
+    return {name: value for name, value in os.environ.items() if not is_sensitive(name)}
+
+
 def redact(text: str, environ: dict[str, str] | None = None) -> str:
-    """Replace, in a text (error message, log line), every value of a sensitive variable by its masked form."""
+    """Replace, in a text (error message, log line), every value of a sensitive variable by its masked form.
+
+    The value without its surrounding whitespace is replaced too: an error message shows a trailing carriage return escaped,
+    so the raw value is not found in it. The same goes for a line break inside the value, hence its escaped forms: as text and, as
+    the HTTP library shows a header, as latin-1 bytes (they differ for an accented character)."""
     env = os.environ if environ is None else environ
     for name, value in env.items():
-        if value and len(value) >= 8 and is_sensitive(name) and value in text:
-            text = text.replace(value, mask(value))
+        if not is_sensitive(name):
+            continue
+        stripped = value.strip()
+        for secret in (value, stripped, repr(stripped)[1:-1], repr(stripped.encode("latin-1", "replace"))[2:-1]):
+            if len(secret) >= 8:
+                text = text.replace(secret, mask(secret))
     return text

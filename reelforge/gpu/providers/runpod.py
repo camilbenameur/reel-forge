@@ -271,7 +271,7 @@ def _rp() -> str:
 
 
 def _graphql(query: str) -> dict:
-    key = os.environ.get("RUNPOD_API_KEY") or ""
+    key = (os.environ.get("RUNPOD_API_KEY") or "").strip()
     if not key:
         raise SystemExit("RUNPOD_API_KEY is missing (~/.config/reelforge/secrets.env)")
     req = urllib.request.Request(GRAPHQL_URL, data=json.dumps({"query": query}).encode(),

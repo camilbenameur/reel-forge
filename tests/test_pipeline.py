@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 
@@ -7,6 +8,7 @@ from reelforge import align, check, config, design_voice, media, mouth, package,
 from reelforge import __main__ as cli
 from reelforge.recognition import Word
 from reelforge.reel import ReelError
+from reelforge.testing import _segment
 
 
 @pytest.fixture
@@ -117,6 +119,22 @@ def test_render_command(aligned, monkeypatch):
     assert cmd[1:4] == ["remotion", "render", "src/index.ts"] and "--concurrency=3" in cmd and "Reel" in cmd
 
 
+def test_render_gives_no_secret_to_npm(aligned, root, monkeypatch):
+    mouth.run(aligned)
+    timeline.run(aligned)
+    (root / "studio" / "node_modules").mkdir()
+    seen = {}
+
+    def run(cmd, **kw):
+        seen.update(kw["env"])
+        return subprocess.CompletedProcess(cmd, 1, "", "stopped by the test")
+    monkeypatch.setattr(render.subprocess, "run", run)
+    monkeypatch.setenv("EXAMPLE_SERVICE_API_KEY", "not-a-real-key")
+    with pytest.raises(ReelError, match="stopped by the test"):
+        render.run(aligned)
+    assert "EXAMPLE_SERVICE_API_KEY" not in seen and "PATH" in seen and "ipv4first" in seen["NODE_OPTIONS"]
+
+
 def test_render_requires_node_modules(aligned):
     mouth.run(aligned)
     timeline.run(aligned)
@@ -156,11 +174,24 @@ def test_disclosure_follows_reference(root, reference_voice):
     assert package.reference_kind() == "unknown"                      # a bare excerpt: no consent is claimed
     assert package.disclosure("en") == package.DISCLOSURES["en"]["unknown"]
     assert "consent" not in package.disclosure("en")
-    (reference_voice / "reference.consent").write_text("Written consent kept by the publisher.\n")
-    assert package.disclosure("en") == package.DISCLOSURES["en"]["cloned"]
     (reference_voice / "reference.source").write_text("INVENTED VOICE\n")
     assert "AI-invented" in package.disclosure("en")
     assert "inventée" in package.disclosure("fr")
+    (reference_voice / "reference.source").unlink()
+    (reference_voice / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    assert package.disclosure("en") == package.DISCLOSURES["en"]["cloned"]
+
+
+def test_a_note_without_a_hash_next_to_a_consent_note_claims_nothing(reference_voice):
+    note = reference_voice / "reference.source"
+    note.write_text("INVENTED VOICE\n")
+    (reference_voice / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
+    excerpt = reference_voice / "reference.wav"
+    note.write_text(f"INVENTED VOICE\nSHA-256: {hashlib.sha256(excerpt.read_bytes()).hexdigest()}\n")      # completed by hand
+    assert package.reference_kind() == "invented" and voice.reference_warning()
+    excerpt.write_bytes(b"RIFFrecording of a person")
+    assert package.reference_kind() == "cloned" and voice.reference_warning() is None
 
 
 def test_design_voice(root, fake_voice, tmp_path):
@@ -173,6 +204,66 @@ def test_design_voice(root, fake_voice, tmp_path):
     assert package.reference_kind() == "invented"
     with pytest.raises(ReelError):
         design_voice.parse_seeds("a,b")
+
+
+def test_a_recording_put_in_place_of_an_invented_voice_is_not_invented(root, fake_voice):
+    folder = root / "voice-reference"
+    design_voice.run("a calm voice", None, "5")
+    assert package.reference_kind() == "invented" and voice.reference_warning()
+    (folder / "reference.wav").write_bytes(b"RIFFrecording of a person")      # reference.source is left behind
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
+    (folder / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    assert package.reference_kind() == "cloned"
+
+
+def test_another_candidate_chosen_by_ear_is_still_invented(root, fake_voice):
+    fake_voice.output = lambda function, request: {
+        "ok": True, "candidates": [_segment({"seed": g}, 1.0 + g) for g in request["seeds"]]}      # one audio per seed
+    report = design_voice.run("a calm voice", None, "1,2")
+    reference = root / "voice-reference" / "reference.wav"
+    (root / "voice-reference" / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    contents = [candidate["file"].read_bytes() for candidate in report["candidates"]]
+    assert contents[0] != contents[1]
+    for content in contents:
+        reference.write_bytes(content)
+        assert package.reference_kind() == "invented" and voice.reference_warning()
+
+
+@pytest.mark.parametrize(("line", "kept"), [
+    ("SHA-256: {hash}  reference.wav", "invented"),     # the whole sha256sum output
+    ("SHA256: {hash}", "invented"),
+    ("{hash}  reference.wav", "invented"),              # the same, pasted without the label
+    ("SHA-265: {hash}", "invented"),                    # a mistyped label
+    ("SHA-256: {short}", "unknown"),                    # a paste that lost a character: nothing is claimed
+])
+def test_a_hand_written_hash_line_is_never_silently_ignored(reference_voice, line, kept):
+    excerpt = reference_voice / "reference.wav"
+    digest = hashlib.sha256(excerpt.read_bytes()).hexdigest()
+    (reference_voice / "reference.source").write_text(f"INVENTED VOICE\n{line.format(hash=digest, short=digest[:-1])}\n")
+    assert package.reference_kind() == kept
+    excerpt.write_bytes(b"RIFFrecording of a person")
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
+    (reference_voice / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    assert package.reference_kind() == ("unknown" if "short" in line else "cloned")
+
+
+def test_a_hash_line_appended_in_utf16_is_read(reference_voice):
+    excerpt = reference_voice / "reference.wav"
+    line = f"SHA-256: {hashlib.sha256(excerpt.read_bytes()).hexdigest()}\r\n"
+    (reference_voice / "reference.source").write_bytes(b"INVENTED VOICE\n" + line.encode("utf-16-le"))     # PowerShell >>
+    excerpt.write_bytes(b"RIFFrecording of a person")
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
+
+
+def test_a_provenance_note_that_is_not_utf8_is_read(reference_voice):
+    (reference_voice / "reference.source").write_bytes("Voix inventée par une IA\n".encode("cp1252"))
+    assert package.reference_kind() == "invented" and voice.reference_warning()
+
+
+def test_design_voice_replaces_a_voice_whose_note_is_not_utf8(reference_voice, fake_voice):
+    (reference_voice / "reference.source").write_bytes("Description: a calm voice, posée\n".encode("cp1252"))
+    report = design_voice.run(None, None, "5", force=True)
+    assert report["description"].startswith("a calm voice, pos")
 
 
 def test_design_voice_never_overwrites_a_reference_without_force(root, fake_voice):

@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import config, secrets
 from .reel import ReelError
 
 EXPORT_SCRIPT = config.PACKAGE / "node" / "export-catalog.mjs"
@@ -23,7 +23,7 @@ def export(output: Path | None = None) -> str:
     p = config.paths()
     out = Path(output) if output else p.catalog
     proc = subprocess.run([node, str(EXPORT_SCRIPT), str(p.root), str(out)], capture_output=True, text=True,
-                          encoding="utf-8", cwd=str(p.root), timeout=180)
+                          encoding="utf-8", cwd=str(p.root), env=secrets.child_env(), timeout=180)
     if proc.returncode != 0:
         raise ReelError(f"catalog export failed (code {proc.returncode}): {(proc.stderr or proc.stdout).strip()[:600]}")
     return (proc.stdout + proc.stderr).strip()

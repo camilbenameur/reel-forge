@@ -465,6 +465,20 @@ def test_cli_graphql_error_redacts_the_key(monkeypatch):
     assert KEY not in str(e.value) and "rpa_" in str(e.value)
 
 
+def test_cli_never_prints_a_key_that_ends_with_a_carriage_return(monkeypatch):
+    monkeypatch.setenv("RUNPOD_API_KEY", KEY + "\r")
+
+    def send(req, timeout=None):
+        header = req.get_header("Authorization")
+        if "\r" in header:                                        # what http.client does: the value is shown escaped
+            raise ValueError(f"Invalid header value {header.encode()!r}")
+        raise OSError(f"proxy said {header}")
+    monkeypatch.setattr(rp_mod.urllib.request, "urlopen", send)
+    with pytest.raises(SystemExit) as e:
+        gpu_cli.main(["balance"])
+    assert KEY not in str(e.value) and "proxy said Bearer rpa_" in str(e.value)
+
+
 def test_cli_needs_a_key_for_balance():
     with pytest.raises(SystemExit, match="RUNPOD_API_KEY"):
         gpu_cli.main(["balance"])
