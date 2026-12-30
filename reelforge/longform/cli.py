@@ -105,8 +105,12 @@ def add_parser(sp: argparse._SubParsersAction) -> None:
     reel_arg(c, force=False)
     for parser in (a, c):
         parser.add_argument("--force-voice", action="store_true", help="redo the voice (paid on the GPU) even if up to date")
-        parser.add_argument("--voice-provider", choices=config.VOICE_PROVIDERS, help="default REELFORGE_VOICE or stub")
-        parser.add_argument("--image-provider", help="stub | files | package.module:Class (default REELFORGE_IMAGES or stub)")
+        parser.add_argument("--voice-provider", choices=config.VOICE_PROVIDERS,
+                            help="default REELFORGE_VOICE, else stub; a voice of another provider is kept or the step "
+                                 "refuses, name stub to replace it")
+        parser.add_argument("--image-provider",
+                            help="stub | files | package.module:Class (default REELFORGE_IMAGES, else stub; over pictures of "
+                                 "another provider: files reads them again, others are kept or the step refuses)")
     v = ls.add_parser("voice", help="voice.wav, one take per shot")
     reel_arg(v)
     v.add_argument("--provider", choices=config.VOICE_PROVIDERS)
