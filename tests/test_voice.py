@@ -95,7 +95,8 @@ def test_paid_blocks_survive_a_gpu_run_that_failed_halfway(made_script, referenc
     monkeypatch.setenv("REELFORGE_VOICE_BLOCK_MAX", "200")
     if split:
         monkeypatch.setenv("REELFORGE_VOICE_SPLIT", split)            # the stub then writes the same block files as the GPU
-    first, second, *_ = fake_whisper.texts = spoken_blocks(made_script)
+    fake_whisper.texts = spoken_blocks(made_script)
+    second = fake_whisper.texts[1]
     attempt = voice._attempt
 
     def failing_second(prov, text, *rest):
@@ -111,7 +112,7 @@ def test_paid_blocks_survive_a_gpu_run_that_failed_halfway(made_script, referenc
     bought = paid.read_bytes()
     assert voice.run(made_script, takes=takes)["provider"] == "gpu"   # no provider named: the block already paid for is reused
     assert paid.read_bytes() == bought
-    assert first not in [s["text"] for s in list(fake_voice.jobs.values())[-1]["request"]["segments"]]
+    assert len(fake_voice.jobs) == 1                                   # every take of the failed run was kept: none bought again
 
 
 @pytest.mark.parametrize("takes, failing_call", [(1, 1), (2, 2)])       # nothing written yet / one take of the first block
