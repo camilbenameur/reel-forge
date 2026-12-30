@@ -52,8 +52,9 @@ SIGTERM, which the CLI turns into one) and logs each job; the bundled one also r
 errors, and the client bounds job size (all segments counted). A job that could not be cancelled is logged as `CANCEL_FAILED`,
 and a warning gives its id: stop it from the provider console.
 
-Takes are written to the reel's `voice/raw/` as soon as their job has completed, and removed at the end of the step: a run
-stopped or failed in between finds them again instead of paying twice (`--force` drops them).
+Takes are written to the reel's `voice/raw/` as soon as their job has completed: a run stopped or failed before they are
+recorded finds them again instead of paying twice. A completed step removes the copies of the takes it used or recorded; a
+take that was never used stays for a later run (`--force` drops them all).
 
 ## Strategy: takes and splitting
 

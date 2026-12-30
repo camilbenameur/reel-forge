@@ -122,3 +122,53 @@ def test_config_values(monkeypatch):
     with pytest.raises(config.ConfigError):
         config.voice_takes()
     assert config.render_concurrency() == 2
+
+
+def _stopped_at_check(monkeypatch, fake_whisper, reel, checks_done=0, **kw):
+    """voice.run stopped by Ctrl-C during the checks: the takes of the call are bought, `checks_done` of them are checked."""
+    from reelforge import recognition
+    left = [checks_done]
+
+    def engine(*args):
+        if not left[0]:
+            raise KeyboardInterrupt
+        left[0] -= 1
+        return fake_whisper(*args)
+    with monkeypatch.context() as m:
+        m.setattr(recognition, "local_engine", engine)
+        with pytest.raises(KeyboardInterrupt):
+            voice.run(reel, provider="gpu", **kw)
+
+
+def _bought(fake):
+    return sum(len(j["request"]["segments"]) for j in fake.jobs.values())
+
+
+def test_rechoose_keeps_the_paid_takes_it_did_not_use(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    fake_whisper.texts = spoken_blocks(made_script)
+    voice.run(made_script, provider="gpu")
+    _stopped_at_check(monkeypatch, fake_whisper, made_script, takes=4)
+    paid = _bought(fake_voice)
+    voice.run(made_script, provider="gpu", rechoose=True)
+    voice.run(made_script, provider="gpu", takes=4)
+    assert _bought(fake_voice) == paid
+    assert not made_script.path("voice", "raw").exists()               # all of them used: the raw copies are gone
+
+
+def test_a_run_with_fewer_takes_keeps_the_others_for_later(made_script, reference_voice, fake_voice, fake_whisper,
+                                                           monkeypatch):
+    fake_whisper.texts = spoken_blocks(made_script)
+    _stopped_at_check(monkeypatch, fake_whisper, made_script, takes=4)
+    paid = _bought(fake_voice)
+    voice.run(made_script, provider="gpu")
+    voice.run(made_script, provider="gpu", takes=4)
+    assert _bought(fake_voice) == paid
+    assert not made_script.path("voice", "raw").exists()
+
+
+def test_a_run_resumed_half_way_leaves_no_raw_copy(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    fake_whisper.texts = spoken_blocks(made_script)
+    _stopped_at_check(monkeypatch, fake_whisper, made_script, checks_done=1)       # the first block is recorded
+    voice.run(made_script, provider="gpu")
+    assert len(fake_voice.jobs) == 1
+    assert not made_script.path("voice", "raw").exists()

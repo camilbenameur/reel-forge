@@ -307,6 +307,18 @@ def _requests_to_prefetch(plan: list[dict], cache: dict, reel: Reel, multi: bool
     return requests
 
 
+def _recorded_takes(plan: list[dict], cache: dict) -> list[tuple[str, int]]:
+    """(text, attempt) of the takes the cache holds for these blocks."""
+    takes: list[tuple[str, int]] = []
+    for b in plan:
+        entry = cache.get(b["label"], {})
+        if entry.get("key") != b["key"]:
+            continue
+        attempts = [p.get("attempt", 0) for p in entry.get("takes") or []] or range(entry["info"].get("attempts", 1))
+        takes += [(b["spoken"], a) for a in attempts]
+    return takes
+
+
 def reference_warning() -> str | None:
     if not (config.paths().voice_reference / "reference.source").is_file():
         return None
@@ -447,6 +459,6 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
         report["warning"] = warning
     reel.write(report, "voice", "takes.json")
     reel.mark(output, reel.path("script.json"))
-    prov.forget()                    # every take is recorded: the raw copies kept for a resumed run are no longer needed
+    prov.release(_recorded_takes(plan, cache))      # raw copies of recorded takes: no longer needed to resume
     reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_beats": report["rejected_beats"]})
     return report

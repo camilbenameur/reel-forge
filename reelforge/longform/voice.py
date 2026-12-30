@@ -99,7 +99,8 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
               "rejected_shots": [e["id"] for e in entries if not e["ok"]], "shots": entries}
     reel.write(report, "voice", "takes.json")
     reel.mark(output, reel.path("script.json"))
-    prov.forget()                    # every take is recorded: the raw copies kept for a resumed run are no longer needed
+    # every shot is recorded: its raw copies are no longer needed to resume
+    prov.release([(p["text"], a) for p in plan for a in range(cache[p["shot"]["id"]]["info"].get("attempts", 1))])
     reel.update_state(voice={"provider": prov.name, "duration": report["duration"], "rejected_shots": report["rejected_shots"]})
     return report
 

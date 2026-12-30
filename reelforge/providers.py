@@ -15,6 +15,7 @@ REELFORGE_GPU_DAILY_CAP. Provider credentials are loaded at CLI start by ``secre
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import logging
@@ -84,7 +85,11 @@ class VoiceProvider:
         """Prepare in advance the takes (text, attempt) that voice.py will need: nothing by default."""
 
     def forget(self) -> None:
-        """Drop the takes kept for a resumed run: the step is complete, or the caller wants everything redone."""
+        """Drop every take kept for a resumed run: the caller wants everything redone."""
+
+    def release(self, recorded: list[tuple[str, int]]) -> None:
+        """The step is complete: drop the copies of the takes it used and of those it has `recorded` (text, attempt). A take
+        paid for and never used stays for a later run."""
 
     def known_defect(self, text: str, attempt: int) -> str | None:
         """Defect reported by the provider itself for this take (e.g. model stopped at the token cap), else None."""
@@ -163,6 +168,7 @@ class GPUVoice(VoiceProvider):
         self.reference = reference or self._read_reference()
         self._memory: dict[tuple[str, int], bytes] = {}
         self._defects: dict[tuple[str, int], str] = {}
+        self._used: set[tuple[str, int]] = set()
 
     # --- reference ---
     def _read_reference(self):
@@ -279,6 +285,18 @@ class GPUVoice(VoiceProvider):
         if folder is not None:
             shutil.rmtree(folder, ignore_errors=True)
 
+    def release(self, recorded: list[tuple[str, int]]) -> None:
+        folder = self._raw_dir()
+        if folder is None:
+            return
+        for text, attempt in self._used.union(recorded):
+            file = self._raw_file(text, attempt)
+            for copy in (file, file.with_suffix(".defect"), file.with_suffix(".part")):
+                with contextlib.suppress(OSError):
+                    copy.unlink()
+        with contextlib.suppress(OSError):
+            folder.rmdir()                # only when nothing is left
+
     def _note_defect(self, text: str, attempt: int, take) -> None:
         if take.cap_reached or take.audio_dropped:
             self._defects[(text, attempt)] = ("run-on take: the model emitted no end token before the token cap "
@@ -292,6 +310,7 @@ class GPUVoice(VoiceProvider):
     def synthesize(self, text: str, attempt: int = 0) -> bytes:
         if (text, attempt) not in self._memory and not self._recall(text, attempt):
             self._buy([(text, attempt)], 1)
+        self._used.add((text, attempt))
         return self._memory.pop((text, attempt))
 
 
