@@ -6,6 +6,7 @@ tiny videos (a few seconds at a few frames per second) so that ffmpeg stays fast
 
 import copy
 import json
+import os
 import subprocess
 
 import pytest
@@ -339,6 +340,35 @@ def test_images_with_the_same_prompt_all_follow_their_shot(root, monkeypatch):
     images.run(reel, provider=provider)
     assert len(PaidImages.made) == 5
     assert [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (1, 2, 3)] == pictures
+
+
+@pytest.mark.parametrize("failing", range(1, 7))                # 3 pictures set aside, then 3 put in their new place
+def test_images_are_not_paid_again_after_a_move_that_failed(root, monkeypatch, failing):
+    monkeypatch.setenv("REELFORGE_IMAGES_BUDGET", "3")
+    reel = tiny_reel(root)
+    PaidImages.made.clear()
+    provider = f"{__name__}:PaidImages"
+    images.run(reel, provider=provider)
+    pictures = [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (1, 2, 3)]
+    new = {"narration": "A brand new opening shot goes here.", "image_prompt": "A blank page"}
+    reel.write(edit(SMALL, lambda s: s["sections"][0]["shots"].insert(0, new)), "script.json")
+    real, moves = os.replace, []
+
+    def held_open(source, target):
+        if ".moving" in f"{source}{target}":
+            moves.append(source)
+            if len(moves) == failing:
+                raise PermissionError("held open by another program")
+        real(source, target)
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "replace", held_open)
+        with pytest.raises(ReelError, match="run the step again"):
+            images.run(reel, provider=provider)
+    images.run(reel, provider=provider)
+    assert PaidImages.made[3:] == ["shot-001"]
+    assert [reel.path("images", f"shot-{n:03d}.png").read_bytes() for n in (2, 3, 4)] == pictures
+    assert not list(reel.path("images").glob("*.moving"))
 
 
 def test_images_keep_their_provider_when_none_is_given(root, monkeypatch):

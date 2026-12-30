@@ -148,27 +148,41 @@ def seed_of(shot_id: str, prompt: str) -> int:
     return int.from_bytes(hashlib.sha256(f"{shot_id}\0{prompt}".encode()).digest()[:4], "big") & 0x7FFFFFFF
 
 
-def _follow_moved_shots(reel: Reel, manifest: dict[str, Any], manifest_path: Path, wanted: dict[str, str]) -> None:
+def _follow_moved_shots(reel: Reel, manifest: dict[str, Any], manifest_path: Path, wanted: dict[str, dict[str, Any]]) -> None:
     """Shot ids are positions: inserting or removing a shot renames the following ones. Their images are renamed with them
-    instead of being paid again. ``wanted``: key expected for each current shot id."""
-    orphans: dict[str, list[str]] = {}                 # key -> shots that no longer want it (two shots may share a prompt)
+    instead of being paid again. ``wanted``: manifest entry expected for each current shot id.
+
+    Each picture is first set aside under the name of its key: after a move that stopped halfway (file held open, full
+    disk, crash), the next run finds it there."""
+    orphans: dict[str, list[Path]] = {}                # key -> pictures that may move (two shots may share a prompt)
+    for parked in sorted(reel.path("images").glob("*.moving")):
+        orphans.setdefault(parked.name.split(".")[0], []).append(parked)
     for shot_id, entry in manifest.items():
-        if wanted.get(shot_id) != entry["key"] and reel.exists("images", f"{shot_id}.png"):
-            orphans.setdefault(entry["key"], []).append(shot_id)
-    moves = {shot_id: orphans[key].pop(0) for shot_id, key in wanted.items()
-             if manifest.get(shot_id, {}).get("key") != key and orphans.get(key)}
+        if wanted.get(shot_id, {}).get("key") != entry["key"] and reel.exists("images", f"{shot_id}.png"):
+            orphans.setdefault(entry["key"], []).append(reel.path("images", f"{shot_id}.png"))
+    moves = {}
+    for shot_id, entry in wanted.items():
+        in_place = manifest.get(shot_id, {}).get("key") == entry["key"] and reel.exists("images", f"{shot_id}.png")
+        if not in_place and orphans.get(entry["key"]):
+            moves[shot_id] = orphans[entry["key"]].pop(0)
     if not moves:
         return
-    entries = {new: manifest[old] for new, old in moves.items()}
-    for shot_id in {*moves, *moves.values()}:
-        manifest.pop(shot_id, None)
-    write_json(manifest_path, manifest)                # a crash below never leaves an entry pointing at another shot's image
-    for new, old in moves.items():                     # through a temporary name: the new place may still hold an image to move
-        os.replace(reel.path("images", f"{old}.png"), reel.path("images", f"{new}.png.moving"))
-    for new, entry in entries.items():
-        os.replace(reel.path("images", f"{new}.png.moving"), reel.path("images", f"{new}.png"))
-        manifest[new] = {**entry, "file": f"images/{new}.png"}
-    write_json(manifest_path, manifest)
+    parked_as = {new: source if source.suffix == ".moving"
+                 else reel.path("images", f"{wanted[new]['key']}.{os.urandom(4).hex()}.moving")
+                 for new, source in moves.items()}
+    try:
+        for new, source in moves.items():              # all set aside first: a new place may still hold a picture to move
+            if source != parked_as[new]:
+                os.replace(source, parked_as[new])
+        for shot_id in {*moves, *(source.stem for source in moves.values() if source.suffix == ".png")}:
+            manifest.pop(shot_id, None)
+        write_json(manifest_path, manifest)            # no entry is ever left pointing at another shot's picture
+        for new, parked in parked_as.items():
+            os.replace(parked, reel.path("images", f"{new}.png"))
+            manifest[new] = wanted[new]
+            write_json(manifest_path, manifest)
+    except OSError as exc:
+        raise ReelError(f"images: a picture could not be moved to its new shot ({exc}). It is kept: run the step again") from exc
 
 
 def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[str, Any]:
@@ -189,7 +203,13 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
             raise ReelError(f"images: {exc}") from exc
         key = hashlib.sha256(f"{prov.fingerprint()}|{width}x{height}|{prompt}|{extra}".encode()).hexdigest()
         wanted.append((shot, prompt, key, reel.path("images", f"{shot['id']}.png")))
-    _follow_moved_shots(reel, manifest, manifest_path, {shot["id"]: key for shot, _, key, _ in wanted})
+
+    def entry_of(shot_id: str, prompt: str, key: str) -> dict[str, str]:
+        return {"key": key, "file": f"images/{shot_id}.png", "provider": prov.name, "prompt": prompt}
+
+    if not force:
+        _follow_moved_shots(reel, manifest, manifest_path,
+                            {shot["id"]: entry_of(shot["id"], prompt, key) for shot, prompt, key, _ in wanted})
     todo = [w for w in wanted if manifest.get(w[0]["id"], {}).get("key") != w[2] or not w[3].exists()]
     estimate = len(todo) * float(prov.cost_usd)
     budget = config.images_budget()
@@ -209,7 +229,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict[st
             raise ReelError(f"images: {shot['id']}: {str(exc)[:300]}") from exc
         if not file.is_file():
             raise ReelError(f"images: the provider wrote nothing for {shot['id']}")
-        manifest[shot["id"]] = {"key": key, "file": f"images/{shot['id']}.png", "provider": prov.name, "prompt": prompt}
+        manifest[shot["id"]] = entry_of(shot["id"], prompt, key)
         write_json(manifest_path, manifest)            # a crash never loses a paid image
         reel.ledger.add(step="images", type_="images", cost_usd=float(prov.cost_usd), shot=shot["id"], provider=prov.name,
                         **{k: v for k, v in details.items() if isinstance(v, (str, int, float, bool))})
