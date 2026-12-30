@@ -1,7 +1,7 @@
 
 import pytest
 
-from reelforge import config, providers, voice
+from reelforge import audio, config, providers, voice
 from reelforge import script as script_mod
 from reelforge.reel import ReelError
 from reelforge.text import base
@@ -10,7 +10,7 @@ from reelforge.text import base
 def spoken_blocks(reel):
     s = script_mod.load(reel)
     beats = [base.spoken_text(b["text"], "en") for b in s["beats"]]
-    return [voice.block_text([beats[i] for i in g]) for g in voice.group_beats(beats)]
+    return [voice.block_text([beats[i] for i in g]) for g in voice.group_beats(beats, config.voice_block_max())]
 
 
 def test_seed_deterministic():
@@ -65,6 +65,75 @@ def test_gpu_voice_one_call_for_all_takes(made_script, reference_voice, fake_voi
     assert len(fake_voice.jobs) == before
 
 
+def test_a_gpu_voice_is_kept_when_no_provider_is_named(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch):
+    fake_whisper.texts = spoken_blocks(made_script)
+    voice.run(made_script, provider="gpu")
+    paid = made_script.path("voice.wav").read_bytes()
+    assert voice.run(made_script)["provider"] == "gpu"                # what `continue` does: skipped, no beeps
+    assert len(fake_voice.jobs) == 1 and made_script.path("voice.wav").read_bytes() == paid
+    monkeypatch.setenv("REELFORGE_VOICE", "stub")
+    with pytest.raises(ReelError, match="GPU voice"):
+        voice.run(made_script)
+    assert made_script.path("voice.wav").read_bytes() == paid
+    assert voice.run(made_script, force=True)["provider"] == "stub"
+
+
+@pytest.mark.parametrize("env, redone", [(None, "gpu"), ("stub", "stub")])
+def test_a_forced_gpu_voice_follows_reelforge_voice(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch, env,
+                                                    redone):
+    fake_whisper.texts = spoken_blocks(made_script)
+    voice.run(made_script, provider="gpu")
+    if env:
+        monkeypatch.setenv("REELFORGE_VOICE", env)
+    assert voice.run(made_script, force=True)["provider"] == redone    # `voice --force`, no --provider
+    assert len(fake_voice.jobs) == (2 if redone == "gpu" else 1)
+
+
+@pytest.mark.parametrize("split, takes", [(None, 1), ("continuous", 1), (None, 2)])
+def test_paid_blocks_survive_a_gpu_run_that_failed_halfway(made_script, reference_voice, fake_voice, fake_whisper, monkeypatch,
+                                                           split, takes):
+    monkeypatch.setenv("REELFORGE_VOICE_BLOCK_MAX", "200")
+    if split:
+        monkeypatch.setenv("REELFORGE_VOICE_SPLIT", split)            # the stub then writes the same block files as the GPU
+    first, second, *_ = fake_whisper.texts = spoken_blocks(made_script)
+    attempt = voice._attempt
+
+    def failing_second(prov, text, *rest):
+        if text == second:
+            raise audio.AudioError("job failed")
+        return attempt(prov, text, *rest)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(voice, "_attempt", failing_second)
+        with pytest.raises(ReelError, match="job failed"):
+            voice.run(made_script, provider="gpu", takes=takes)
+    paid = made_script.path("voice", "block-00.wav")
+    bought = paid.read_bytes()
+    assert voice.run(made_script, takes=takes)["provider"] == "gpu"   # no provider named: the block already paid for is reused
+    assert paid.read_bytes() == bought
+    assert first not in [s["text"] for s in list(fake_voice.jobs.values())[-1]["request"]["segments"]]
+
+
+@pytest.mark.parametrize("takes, failing_call", [(1, 1), (2, 2)])       # nothing written yet / one take of the first block
+def test_a_gpu_run_that_paid_then_failed_is_not_followed_by_beeps(made_script, reference_voice, fake_voice, fake_whisper,
+                                                                  monkeypatch, takes, failing_call):
+    fake_whisper.texts = spoken_blocks(made_script)
+    attempt, calls = voice._attempt, []
+
+    def failing(*args):
+        calls.append(args)
+        if len(calls) == failing_call:
+            raise audio.AudioError("job failed")
+        return attempt(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(voice, "_attempt", failing)
+        with pytest.raises(ReelError, match="job failed"):
+            voice.run(made_script, provider="gpu", takes=takes)
+    assert made_script.ledger.total("gpu") > 0
+    assert voice.run(made_script, takes=takes)["provider"] == "gpu"   # what `continue` does, no provider named
+
+
 def test_reference_change_invalidates_cache(made_script, reference_voice, fake_voice, fake_whisper):
     fake_whisper.texts = spoken_blocks(made_script)
     voice.run(made_script, provider="gpu")
@@ -105,6 +174,23 @@ def test_wer_refuses_bad_take(made_script, reference_voice, fake_voice, fake_whi
     rep = voice.run(made_script, provider="gpu")
     assert not any(b["ok"] for b in rep["blocks"]) and rep["rejected_beats"]
     assert "WER" in rep["blocks"][0]["defect"]
+
+
+def test_refused_takes_are_redrawn_only_when_more_takes_are_asked(made_script, reference_voice, fake_voice, fake_whisper):
+    from reelforge.recognition import Word
+    fake_whisper.fixed = [Word("nonsense", 0, 1), Word("words", 1, 2)]
+
+    def drawn():
+        return {(s["text"], s["seed"]) for j in fake_voice.jobs.values() for s in j["request"]["segments"]}
+
+    for takes in (1, 2, 3):                                        # each run asks for more than the one before
+        before, jobs = drawn(), len(fake_voice.jobs)
+        assert voice.run(made_script, provider="gpu", takes=takes)["rejected_beats"]
+        assert drawn() - before
+        jobs = len(fake_voice.jobs)
+        for same_or_fewer in (takes, takes - 1 or 1):
+            voice.run(made_script, takes=same_or_fewer)
+        assert len(fake_voice.jobs) == jobs
 
 
 def test_missing_reference_and_key(made_script, root, monkeypatch):

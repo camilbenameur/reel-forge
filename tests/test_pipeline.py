@@ -161,6 +161,22 @@ def test_render_check_package(aligned, root, monkeypatch):
     assert aligned.path("qa", "compliance.md").exists()
 
 
+def test_visual_review_is_advisory(made_script, monkeypatch):
+    made_script.path("render.mp4").write_bytes(b"video")
+    monkeypatch.setattr(check, "probe", lambda video: {})
+    monkeypatch.setattr(check, "check_technical", lambda info, res: None)
+    monkeypatch.setattr(check.media, "measure_loudness", lambda video: None)
+    monkeypatch.setattr(check, "analysis_frames", lambda video: [])
+    monkeypatch.setattr(check, "frozen_runs", lambda frames, threshold: [])
+    monkeypatch.setattr(check, "empty_runs", lambda frames: [])
+    monkeypatch.setattr(check, "contact_sheet", lambda video, output: 40)
+    monkeypatch.setattr(check, "visual_review", lambda reel, sheet: {
+        "verdict": "needs_fixes", "problems": [{"second": 3, "severity": "blocking", "description": "text cut off"}]})
+    res = check.run(made_script, review=True)
+    assert res.errors == []
+    assert "visual review (~3 s, blocking): text cut off" in res.warnings
+
+
 def test_check_detects_frozen_and_empty():
     import numpy as np
     frames = np.zeros((60, 96, 54), dtype=np.uint8)
@@ -204,6 +220,50 @@ def test_design_voice(root, fake_voice, tmp_path):
     assert package.reference_kind() == "invented"
     with pytest.raises(ReelError):
         design_voice.parse_seeds("a,b")
+
+
+@pytest.mark.parametrize("option, env, sent", [(None, None, "en"), (None, "fr", "fr"), ("fr", None, "fr"), ("en", "fr", "en")])
+def test_design_voice_announces_the_language(root, fake_voice, monkeypatch, option, env, sent):
+    if env:
+        monkeypatch.setenv("REELFORGE_LANGUAGE", env)
+    design_voice.run("a calm voice", None, "5", language=option)
+    (job,) = fake_voice.jobs.values()
+    assert job["request"]["language"] == sent
+    assert job["request"]["text"] == (design_voice.DEFAULT_TEXT_FR if sent == "fr" else design_voice.DEFAULT_TEXT)
+
+
+def test_design_voice_again_keeps_text_and_language_together(root, fake_voice, monkeypatch):
+    def last_request():
+        request = list(fake_voice.jobs.values())[-1]["request"]
+        return request["language"], request["text"]
+
+    french = "Bonjour, ceci est une voix de test."
+    design_voice.run("a calm voice", french, "5", language="fr")
+    design_voice.run(None, None, "6", force=True)                       # text of the reference, in its own language
+    assert last_request() == ("fr", french)
+    design_voice.run(None, None, "7", force=True, language="en")        # another language: not the French text
+    assert last_request() == ("en", design_voice.DEFAULT_TEXT)
+    monkeypatch.setenv("REELFORGE_LANGUAGE", "fr")
+    design_voice.run(None, french, "8", force=True)                     # a new text does not take the language of the old one
+    assert last_request() == ("fr", french)
+
+
+def test_design_voice_trusts_a_reference_text_of_unknown_language(root, fake_voice, reference_voice):
+    (reference_voice / "reference.source").write_text("INVENTED\nLanguage: Klingon\n")
+    design_voice.run(None, None, "5", force=True, language="fr")
+    (job,) = fake_voice.jobs.values()
+    assert (job["request"]["language"], job["request"]["text"]) == ("fr", "This is the reference sentence.")
+
+
+def test_the_built_in_english_text_of_an_old_note_is_not_announced_as_french(root, fake_voice, monkeypatch):
+    design_voice.run("a calm voice", None, "5")
+    note = root / "voice-reference" / "reference.source"
+    note.write_text(note.read_text().replace("Language: en\n", ""))     # as written by an older version
+    monkeypatch.setenv("REELFORGE_LANGUAGE", "fr")
+    for _ in range(2):                                                  # the second run reads the note the first one wrote
+        design_voice.run(None, None, "6", force=True)
+        request = list(fake_voice.jobs.values())[-1]["request"]
+        assert (request["language"], request["text"]) == ("en", design_voice.DEFAULT_TEXT)
 
 
 def test_a_recording_put_in_place_of_an_invented_voice_is_not_invented(root, fake_voice):
@@ -264,6 +324,27 @@ def test_design_voice_replaces_a_voice_whose_note_is_not_utf8(reference_voice, f
     (reference_voice / "reference.source").write_bytes("Description: a calm voice, posée\n".encode("cp1252"))
     report = design_voice.run(None, None, "5", force=True)
     assert report["description"].startswith("a calm voice, pos")
+
+
+def test_a_replaced_excerpt_is_not_called_invented(root, fake_voice, reference_voice):
+    recording = (reference_voice / "reference.wav").read_bytes()
+    design_voice.run("a calm voice", None, "5", force=True)
+    assert package.reference_kind() == "invented" and voice.reference_warning()
+    (reference_voice / "reference.wav").write_bytes(recording)         # someone's recording, the old reference.source stays
+    assert package.reference_kind() == "unknown" and voice.reference_warning() is None
+    (reference_voice / "reference.consent").write_text("Written consent kept by the publisher.\n")
+    assert package.reference_kind() == "cloned"
+
+
+@pytest.mark.parametrize("line", ["Audio-SHA256: {upper}", "audio-sha256: {lower}  reference.wav", "Audio-SHA256: <{lower}>"])
+def test_a_hash_written_by_hand_is_not_ignored(root, reference_voice, line):
+    reference = reference_voice / "reference.wav"
+    digest = hashlib.sha256(reference.read_bytes()).hexdigest()
+    note = "INVENTED\n" + line.format(upper=digest.upper(), lower=digest) + "\n"
+    (reference_voice / "reference.source").write_text(note, encoding="utf-8-sig")
+    assert package.reference_kind() == "invented"                    # a whole hash counts, even between brackets
+    reference.write_bytes(b"someone's recording")
+    assert package.reference_kind() == "unknown"
 
 
 def test_design_voice_never_overwrites_a_reference_without_force(root, fake_voice):

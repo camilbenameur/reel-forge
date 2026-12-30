@@ -104,6 +104,12 @@ def test_a_registered_provider_is_selected_by_configuration(double):
     assert "double" in registry.names()
 
 
+def test_methods_called_on_the_class_are_static_in_the_interface():
+    import inspect
+    for name in ("credentials_problem", "estimate_cost", "deploy", "undeploy"):
+        assert isinstance(inspect.getattr_static(GPUProvider, name), staticmethod), name
+
+
 def test_registration_by_import_path(monkeypatch):
     monkeypatch.setitem(registry._PROVIDERS, "lazy", f"{__name__}:DoubleProvider")
     assert registry.provider_class("lazy") is DoubleProvider

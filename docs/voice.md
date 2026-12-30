@@ -10,23 +10,38 @@ The narration is made by Qwen3-TTS (Apache-2.0) running on a serverless GPU prov
 | `gpu` | production | Qwen3-TTS 12Hz 1.7B Base cloning of the reference voice |
 | `stub` | tests | deterministic beeps sized to the words; no reference voice, no network |
 
-Select with `REELFORGE_VOICE` or `voice --provider`. The default is `stub`.
+Select with `REELFORGE_VOICE` or `voice --provider`. The default is the provider the reel was last voiced with, else
+`stub`; a GPU run that started and then failed counts, even before its first take was written. The stub never replaces a
+GPU voice unless the step is forced (`voice --provider stub --force`, `continue --provider stub --force-voice`); forced
+without `--provider`, a GPU voice is redone on the GPU, and paid again, unless `REELFORGE_VOICE=stub` is set: the beeps
+then replace it (in long mode they are written over its takes).
 
 ## Reference voice
 
 `voice-reference/reference.wav` (1 to 60 s, mono) and `reference.txt` (its exact transcript) travel with every request.
-`reference.source` describes an invented voice (description, seed, date, model, SHA-256 of each candidate); `reference.consent`
-exists only for a real person's voice and says who consented, when, and where the written consent is kept. Without it the
-caption says "generated voice" and never claims a consent. Audio is never committed.
+`reference.source` describes an invented voice (description, language, seed, date, model, SHA-256 of each candidate);
+`reference.consent` exists only for a real person's voice and says who consented, when, and where the written consent is
+kept. Without it the caption says "generated voice" and never claims a consent. Audio is never committed.
+
+To use a real person's voice after an invented one, move `reference.source` away with the old excerpt: it is what makes the
+caption say "AI-invented voice". A `reference.source` written by `design-voice` carries the hashes of its candidates and is
+ignored once `reference.wav` is none of them; one without a hash is trusted.
 
 Invent a voice (no person cloned):
 
     python -m reelforge gpu deploy
     python -m reelforge design-voice                       # default description and text
     python -m reelforge design-voice --seeds 11,23,37,41   # 1 to 8 seeds; one candidate per seed
+    python -m reelforge design-voice --language fr         # language of the text
     python -m reelforge design-voice --force               # replace; old files go to previous/
 
-Candidates are written to `voice-reference/candidates/`; the best-scoring one becomes the reference. Judge them by ear.
+Without `--text`, the text of `reference.txt` is read again, in the language noted in `reference.source` (`Language:`
+line); with another `--language` the built-in text is read instead. A text whose language is not noted (`--text`, or a
+`reference.source` written by hand or by an older version) is announced in `--language`, else in `REELFORGE_LANGUAGE`.
+The built-in English text is known to be English.
+
+Candidates are written to `voice-reference/candidates/`; the best-scoring one becomes the reference. Judge them by ear: to keep
+another one, copy it over `voice-reference/reference.wav` (the text is the same).
 
 ## The GPU app
 
@@ -56,8 +71,13 @@ counted).
 - `beat` split (default for `stub`): one request per beat, joined by short silences.
 - `--takes N` (or `REELFORGE_VOICE_TAKES`, 3 or 4 suggested on the GPU): N valid takes per block with different seeds; the best
   is kept (lowest word error rate, then highest score). `--rechoose` re-scores cached takes without any GPU call.
-- Every take is checked: silence, duration against word count, silence in the middle, faster-whisper word error rate. A refused
-  take is redone with another seed, up to 4 attempts.
+- Every take is checked: silence, duration against word count, silence in the middle, faster-whisper word error rate. A
+  refused take is redone with another seed, up to 4 attempts. If all fail, the least bad take is kept so that it can be
+  heard, its beats are listed in `rejected_beats` (`voice/takes.json`, `status`), and `continue` stops before `align`.
+  Edit the text of these beats in `script.json`, or run `voice --takes N` to try other seeds, with N higher than in the
+  last run (`takes_requested` in `voice/takes.json`): the same N or less does nothing. Some earlier seeds may be drawn,
+  and paid, again; `--force` draws the same seeds again, and pays again. If the take sounds right all the same, run the
+  next steps one by one: `align`, `mouth`, `timeline`, `render`, `check`, `package`.
 - Takes are cached under provider, model, reference fingerprint, settings and text.
 
 ## Costs

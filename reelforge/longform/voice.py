@@ -41,6 +41,7 @@ def spoken(text: str, language: str) -> str:
 def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
     output, takes_path = reel.path("voice.wav"), reel.path("voice", "takes.json")
     language = reel.language
+    provider = short_voice.step_provider(reel, provider, force)
     try:
         prov = choose(provider, language=language, reel_dir=reel.folder)
     except ProviderError as exc:
@@ -67,6 +68,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None) -> dict:
             log.info("voice: %d of %d shots to synthesise with %s", len(missing), len(plan), prov.name)
             if prov.probe_before_take:
                 log.info("voice: %s", prov.probe())
+                short_voice.remember_gpu(reel, prov)
         for i in range(0, len(missing), PREFETCH_GROUP):
             prov.prefetch([(p["text"], 0) for p in missing[i:i + PREFETCH_GROUP]])
             for p in missing[i:i + PREFETCH_GROUP]:

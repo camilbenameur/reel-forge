@@ -11,7 +11,7 @@ Environment variables (all optional):
     REELFORGE_EFFORT               optional effort level passed to the model
     REELFORGE_CLAUDE_TIMEOUT       seconds allowed to one ``claude -p`` call (default 900)
     CLAUDE_BIN                     path of the ``claude`` binary (``claude-code`` mode)
-    REELFORGE_VOICE                gpu | stub (default stub)
+    REELFORGE_VOICE                gpu | stub (default: the provider the reel was last voiced with, else stub)
     REELFORGE_GPU_DAILY_CAP        daily GPU spending cap in USD (default 3), see ``costs``
     REELFORGE_GPU_PROVIDER         serverless GPU provider (default: bundled adapter; credentials: README, section Providers)
     REELFORGE_VOICE_SPLIT          continuous | beat (default: the provider's own: continuous for gpu, beat for stub)

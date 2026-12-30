@@ -39,7 +39,9 @@ chapter in the description.
 - `all` stops after `script`. `continue` replays every script rule (schema, speakable narration, sources, duration against the
   target) before anything is spent, because the script may have been edited by hand.
 - LLM: `REELFORGE_LLM_BUDGET` per reel, as in the short mode.
-- Voice: GPU voice is capped by `REELFORGE_GPU_DAILY_CAP`; takes are cached by text, so only changed shots are paid again.
+- Voice: without `--voice-provider` or `REELFORGE_VOICE`, `continue` keeps the provider the reel was last voiced with, else
+  `stub`; the stub never replaces a GPU voice unless forced. GPU voice is capped by `REELFORGE_GPU_DAILY_CAP`; takes are cached
+  by text, so only changed shots are paid again.
   A take refused by the checks stops `continue` before images, so you can fix the narration of that shot.
 - Images: a provider declares a cost per image; `images` refuses to start when what is missing would take the reel over
   `REELFORGE_IMAGES_BUDGET` (default 2 USD, `0` forbids any paid image). Only changed prompts are regenerated.

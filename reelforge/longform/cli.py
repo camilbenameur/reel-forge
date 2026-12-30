@@ -14,6 +14,7 @@ from typing import Any
 
 from .. import config
 from ..reel import Reel, ReelError, find
+from ..voice import step_provider
 from . import MAX_MINUTES, MIN_MINUTES, require_longform
 from . import script as script_mod
 
@@ -50,7 +51,7 @@ def estimate(reel: Reel, image_provider: str | None = None) -> str:
     cost = report.shots * float(prov.cost_usd)
     cap = "no cap" if budget is None else f"cap {budget:.2f} USD"
     return "\n".join([f"{report.shots} shots, {report.word_count} words, about {report.estimated_duration / 60:.1f} min of speech",
-                      f"voice: {config.voice_provider()} (GPU voice is billed by compute time: `python -m reelforge gpu costs`)",
+                      f"voice: {step_provider(reel, None, force=True)} (GPU voice is billed by compute time: `python -m reelforge gpu costs`)",
                       f"images: {prov.name}, up to {report.shots} x {prov.cost_usd:g} = {cost:.2f} USD ({cap})"])
 
 
@@ -104,7 +105,8 @@ def add_parser(sp: argparse._SubParsersAction) -> None:
     reel_arg(c, force=False)
     for parser in (a, c):
         parser.add_argument("--force-voice", action="store_true", help="redo the voice (paid on the GPU) even if up to date")
-        parser.add_argument("--voice-provider", choices=config.VOICE_PROVIDERS, help="default REELFORGE_VOICE or stub")
+        parser.add_argument("--voice-provider", choices=config.VOICE_PROVIDERS, help="default REELFORGE_VOICE, else the reel's last "
+                                                                                       "voice provider, else stub")
         parser.add_argument("--image-provider", help="stub | files | package.module:Class (default REELFORGE_IMAGES or stub)")
     v = ls.add_parser("voice", help="voice.wav, one take per shot")
     reel_arg(v)

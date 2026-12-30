@@ -24,12 +24,12 @@ the same commit.
 | `mouth` | `words.json`, audio | `mouth.json` | grapheme-to-shape rules per language, modulated by the audio envelope |
 | `timeline` | all of the above | `timeline.json` | the contract |
 | `render` | `timeline.json` | `render.mp4` | `npx remotion render`, h264 crf 18 |
-| `check` | `render.mp4` | `qa/report.md`, contact sheet | objective errors block `package`; model review is advisory |
+| `check` | `render.mp4` | `qa/report.md`, contact sheet | objective errors stop `continue` / `all` before `package` (not the `package` command); model review is advisory |
 | `package` | script, render | `caption.txt`, `cover.jpg`, `qa/compliance.md` | AI disclosure computed from the reference voice provenance |
 
-Each step is idempotent and skips itself when its output is newer than its inputs; `--force` redoes it. Steps are modules
-`reelforge.<step>` exposing `run(reel, force=False)`, driven by `reelforge/__main__.py`. Step state is kept in the reel's
-state file and shown by `status`.
+Each step is idempotent and skips itself when its output exists and the sha256 fingerprint of its inputs is the one recorded at
+its last run (in `state.json`); `--force` redoes it. Steps are modules `reelforge.<step>` exposing `run(reel, force=False)`,
+driven by `reelforge/__main__.py`. Step state is kept in the reel's state file and shown by `status`.
 
 ## Long-form mode
 
@@ -40,6 +40,8 @@ renderer; see [long-form.md](long-form.md). Its `timeline.json` is a separate co
 ## Gates and spending
 
 - `all` stops after `script`. `continue` revalidates the script fully before any spend.
+- `continue` stops before `align` when every attempt at a voice take was refused (`rejected_beats`), and before `package` when
+  `check` finds errors.
 - The paid step is the GPU voice. It is guarded by the daily cap (`REELFORGE_GPU_DAILY_CAP`, default 3 USD), checked before a
   call is submitted, and by the LLM budget (`REELFORGE_LLM_BUDGET`, default 5 USD per reel).
 - Reels written in `claude-code` test mode are flagged not publishable in their state and in `status`.
@@ -68,7 +70,8 @@ written, and error messages redact them (`reelforge/secrets.py`).
 ## GPU providers
 
 `reelforge/gpu/base.py` defines `GPUProvider`, the only thing the voice, long-form and CLI code talks to: `submit`, `wait`,
-`cancel`, `call`, `call_many`, `deploy`, `undeploy`, `balance`, `status_lines`, `estimate_cost`, `plan_estimate`.
+`cancel`, `call`, `call_many`, `credentials_problem`, `deploy`, `undeploy`, `balance`, `status_lines`, `estimate_cost`,
+`plan_estimate`.
 `reelforge/gpu/registry.py` maps `REELFORGE_GPU_PROVIDER` (default: the bundled adapter) to an adapter in `reelforge/gpu/providers/`,
 imported only when selected; an unknown name raises a fixable `GPUError` listing the available ones. The provider-specific code
 (URLs, headers, SDK, prices) stays in its adapter. To add a provider, see "Adding a provider" in the README (Providers).

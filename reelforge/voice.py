@@ -29,6 +29,7 @@ takes.json: one ``beats`` element per beat with its real ``start``/``duration`` 
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -315,6 +316,29 @@ def reference_warning() -> str | None:
             "replace it with another reference before publishing if a specific voice is wanted")
 
 
+def step_provider(reel: Reel, requested: str | None, force: bool = False) -> str:
+    """Provider of the voice step: the requested one, else REELFORGE_VOICE, else the one this reel was last voiced with (so that
+    ``continue`` keeps a GPU voice, or a GPU run that failed), else stub. Beeps never replace a GPU voice without ``force``."""
+    recorded = (reel.state.get("voice") or {}).get("provider")
+    if requested or os.environ.get("REELFORGE_VOICE") or recorded not in config.VOICE_PROVIDERS:
+        name = config.voice_provider(requested)
+    else:
+        name = recorded
+    if name == "stub" and recorded == "gpu" and not force:
+        raise ReelError("voice: this reel has a GPU voice (or a GPU run that failed) and the stub (chosen by an option or "
+                        "REELFORGE_VOICE) would replace it with beeps: use the gpu provider, or force the voice step to replace it")
+    return name
+
+
+def remember_gpu(reel: Reel, provider: VoiceProvider) -> None:
+    """Called once the provider has passed its probe, before the first paid request: however the run then fails (a refused take,
+    the daily cap, Ctrl-C), with or without a take on disk, the next one that names no provider goes on with the GPU instead of
+    putting beeps in place of what was asked and paid for."""
+    recorded = reel.state.get("voice") or {}
+    if provider.name == "gpu" and recorded.get("provider") != "gpu":
+        reel.update_state(voice={**recorded, "provider": "gpu"})
+
+
 # --- the step ----------------------------------------------------------------------------------------------------------------------------
 
 def run(reel: Reel, force: bool = False, provider: str | None = None, split: str | None = None, takes: int | None = None,
@@ -324,6 +348,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
     output = reel.path("voice.wav")
     n_takes = config.voice_takes(takes)
     language = reel.language
+    provider = step_provider(reel, provider, force)
     try:
         prov = choose(provider, language=language, reel_dir=reel.folder)
     except ProviderError as exc:
@@ -359,6 +384,7 @@ def run(reel: Reel, force: bool = False, provider: str | None = None, split: str
             nonlocal probed
             if prov.probe_before_take and not probed:
                 log.info("voice: %s", prov.probe())
+                remember_gpu(reel, prov)
                 probed = True
 
         cache_path = reel.path("voice", "cache.json")
